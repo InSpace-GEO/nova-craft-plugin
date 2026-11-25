@@ -1,0 +1,23 @@
+services:
+  web:
+    image: webdevops/php-nginx:8.3
+    ports:
+      - "127.0.0.1:18751:80"
+    environment:
+      WEB_DOCUMENT_ROOT: /app/web
+      PHP_MEMORY_LIMIT: 1G
+    working_dir: /app
+    volumes:
+      - site:/app
+      - .:/extension:ro
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_DB: craft
+      POSTGRES_USER: craft
+      POSTGRES_PASSWORD: local-preview-only
+    volumes:
+      - db:/var/lib/postgresql
+volumes:
+  site:
+  db:

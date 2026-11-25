@@ -1,0 +1,42 @@
+{% extends "_layouts/cp" %}
+{% set title = "NOVA field mapping" %}
+{% do view.registerAssetBundle('InSpace\\NovaCraft\\PreviewAsset') %}
+{% block content %}
+  {% for section in craft.app.entries.allSections %}
+    <h2>{{ section.name }}</h2>
+    {% for entryType in section.entryTypes %}
+      <h3>{{ entryType.name }}</h3>
+      <table class="data fullwidth">
+        <thead><tr><th>Field</th><th>Handle</th><th>Field type</th></tr></thead>
+        <tbody>
+          {% for field in entryType.fieldLayout.customFields %}
+            <tr><td>{{ field.name }}</td><td><code>{{ field.handle }}</code></td><td>{{ field.displayName() }}</td></tr>
+          {% else %}
+            <tr><td colspan="3">No custom fields on this entry type.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% set plainFields = entryType.fieldLayout.customFields|filter(f => className(f) == 'craft\\fields\\PlainText') %}
+      {% if plainFields|length %}
+        <form method="post" data-nova-preview>
+          {{ csrfInput() }}{{ actionInput('nova/draft/create') }}
+          {{ hiddenInput('siteId', craft.app.sites.currentSite.id) }}
+          <label>Example entry <select name="entryId" required>
+            {% for entry in craft.entries.sectionId(section.id).typeId(entryType.id).limit(100).all() %}
+              <option value="{{ entry.id }}" data-url="{{ entry.url }}">{{ entry.title }}</option>
+            {% endfor %}
+          </select></label>
+          <label>Destination field <select name="field">
+            {% for field in plainFields %}<option value="{{ field.handle }}">{{ field.name }}</option>{% endfor %}
+          </select></label>
+          <label>Proposed copy <textarea class="text fullwidth" name="value" required></textarea></label>
+          <p role="status"></p>
+          <iframe title="Example page with selected field" sandbox="allow-same-origin" style="width:100%;height:220px"></iframe>
+          <button class="btn submit" type="submit">Create preview draft</button>
+        </form>
+      {% endif %}
+    {% endfor %}
+  {% else %}
+    <p>Create a section and entry type to inspect its fields.</p>
+  {% endfor %}
+{% endblock %}

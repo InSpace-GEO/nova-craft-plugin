@@ -1,0 +1,94 @@
+<?php
+
+declare(strict_types=1);
+
+// This command inspects one discovery page and the exact bytes of each released snapshot.
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+
+function readService(string $url, string $token): array
+{
+    $body = '';
+    $headers = [];
+    $curl = curl_init($url);
+    curl_setopt_array($curl, [
+        CURLOPT_HTTPHEADER => ['Accept: application/json', 'Authorization: Bearer ' . $token],
+        CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_CONNECTTIMEOUT => 5,
+        CURLOPT_TIMEOUT => 15,
+        CURLOPT_WRITEFUNCTION => static function ($handle, string $chunk) use (&$body): int {
+            if (strlen($body) + strlen($chunk) > 8 * 1024 * 1024) {
+                return 0;
+            }
+            $body .= $chunk;
+            return strlen($chunk);
+        },
+        CURLOPT_HEADERFUNCTION => static function ($handle, string $line) use (&$headers): int {
+            if (str_contains($line, ':')) {
+                [$name, $value] = explode(':', $line, 2);
+                $headers[strtolower($name)][] = trim($value);
+            }
+            return strlen($line);
+        },
+    ]);
+    if (!curl_exec($curl)) {
+        throw new RuntimeException('Posting-service transport failed.');
+    }
+    $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+    if ($status !== 200) {
+        throw new RuntimeException("Posting-service returned HTTP $status.");
+    }
+    return [$body, $headers];
+}
+
+function uuid(mixed $value): bool
+{
+    return is_string($value) && preg_match('/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iD', $value) === 1;
+}
+
+try {
+    $base = rtrim((string)getenv('NOVA_SERVICE_URL'), '/');
+    $site = getenv('NOVA_SITE_ID');
+    $token = getenv('NOVA_SITE_TOKEN');
+    $parts = parse_url($base);
+    $local = in_array($parts['host'] ?? '', ['localhost', '127.0.0.1'], true);
+    if (!is_array($parts) || empty($parts['host']) || !in_array($parts['scheme'] ?? '', $local ? ['http', 'https'] : ['https'], true)
+        || array_intersect(['user','pass','query','fragment'], array_keys($parts))
+        || !uuid($site) || !$token || preg_match('/[\r\n\x00]/', $token)) {
+        throw new RuntimeException('Configure NOVA_SERVICE_URL, NOVA_SITE_ID and NOVA_SITE_TOKEN.');
+    }
+    $path = "$base/v1/sites/$site/deliveries";
+    [$raw] = readService($path . '?limit=100', $token);
+    $page = json_decode($raw, true, 64, JSON_THROW_ON_ERROR);
+    if (!is_array($page['items'] ?? null) || !array_is_list($page['items']) || count($page['items']) > 100 || !array_key_exists('next_cursor', $page)) {
+        throw new RuntimeException('Invalid discovery page.');
+    }
+    $result = [];
+    foreach ($page['items'] as $item) {
+        $id = $item['id'] ?? null;
+        if (!uuid($id) || isset($result[$id])) {
+            throw new RuntimeException('Invalid or duplicate discovery identity.');
+        }
+        [$bytes, $headers] = readService("$path/$id", $token);
+        if (($headers['etag'] ?? []) !== ['"' . hash('sha256', $bytes) . '"'] ||
+            count($headers['x-nova-attempt-id'] ?? []) !== 1 || !uuid($headers['x-nova-attempt-id'][0])) {
+            throw new RuntimeException('Snapshot integrity or attempt identity mismatch.');
+        }
+        $snapshot = json_decode($bytes, true, 64, JSON_THROW_ON_ERROR);
+        foreach (['id', 'content_item_version_id', 'source_sha256'] as $key) {
+            if (!isset($item[$key]) || ($snapshot[$key] ?? null) !== $item[$key]) {
+                throw new RuntimeException('Snapshot identity differs from discovery.');
+            }
+        }
+        if (($snapshot['site_id'] ?? null) !== $site) {
+            throw new RuntimeException('Snapshot belongs to another site.');
+        }
+        $result[$id] = ['delivery_id' => $id, 'version_id' => $snapshot['content_item_version_id']];
+    }
+    echo json_encode(['items' => array_values($result), 'next_cursor' => $page['next_cursor']], JSON_THROW_ON_ERROR) . PHP_EOL;
+} catch (Throwable $error) {
+    fwrite(STDERR, $error->getMessage() . PHP_EOL);
+    exit(1);
+}

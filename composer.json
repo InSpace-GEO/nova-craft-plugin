@@ -1,0 +1,19 @@
+{
+  "name": "inspace/nova-craft-plugin",
+  "description": "Nova Craft Plugin",
+  "type": "craft-plugin",
+  "require": {
+    "php": "^8.3",
+    "craftcms/cms": "^5.3"
+  },
+  "autoload": {
+    "psr-4": {
+      "InSpace\\NovaCraft\\": "src/"
+    }
+  },
+  "extra": {
+    "name": "NOVA",
+    "handle": "nova",
+    "class": "InSpace\\NovaCraft\\Plugin"
+  }
+}
