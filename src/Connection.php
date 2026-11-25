@@ -20,6 +20,13 @@ final class Connection
         return self::transact($directory, $key, ['operation'=>'syncLayout','scope'=>$scope,'projection'=>$projection]);
     }
 
+    public static function createDraft(string $directory, string $key, string $origin, string $site, array $snapshot, string $actor): string
+    {
+        if (PHP_SAPI !== 'cli') { throw new RuntimeException('Draft delivery requires the CLI worker.'); }
+        $result = self::transact($directory,$key,['operation'=>'draft','origin'=>$origin,'site'=>$site,'snapshot'=>$snapshot,'actor'=>$actor]);
+        return $result['draft_id'];
+    }
+
     public static function inspection(string $directory, string $key, array $input): array
     {
         if (PHP_SAPI !== 'cli' || !in_array($input['operation'] ?? '', ['cliLog','cliCredentials'], true)) {
@@ -50,6 +57,13 @@ final class Connection
                 $state = json_decode($plain, true, flags: JSON_THROW_ON_ERROR);
             }
             $op = $input['operation'] ?? 'read';
+            if ($op === 'draft') {
+                if ($input['origin'] !== $state['base_url'] || $input['site'] !== $state['site_id'] || !$state['token']) {
+                    throw new RuntimeException('The owning site connection has changed.');
+                }
+                $plan = DeliveryPlan::resolve($directory,$state['base_url'],$state['site_id'],$input['snapshot']);
+                return ['draft_id'=>DraftWriter::create($directory.'/drafts',$input['snapshot'],$plan,$input['actor'])];
+            }
             if ($op === 'syncLayout') {
                 if (!$state['token']) { throw new RuntimeException('Save your NOVA connection before synchronizing.'); }
                 return TemplateSync::run($directory, $state, $input['scope'], $input['projection']);

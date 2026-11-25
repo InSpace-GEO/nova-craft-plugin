@@ -1,0 +1,60 @@
+<?php
+use craft\elements\Entry;
+use InSpace\NovaCraft\DraftWriter;
+
+require '/app/bootstrap.php';
+require CRAFT_VENDOR_PATH . '/craftcms/cms/bootstrap/console.php';
+set_exception_handler(static function (Throwable $e) { fwrite(STDERR,$e->getMessage().PHP_EOL); exit(1); });
+$site = Craft::$app->getSites()->getPrimarySite();
+if (rtrim($site->getBaseUrl(), '/') !== 'http://localhost:18751') {
+    throw new RuntimeException('This test requires the local Craft preview.');
+}
+$example = Entry::find()->section('zonadvies')->slug('screens')->one();
+$actor = Craft::$app->getUsers()->getUserByUsernameOrEmail('editor');
+if (!$example || !$actor) { throw new RuntimeException('Local fixtures missing.'); }
+$dir = sys_get_temp_dir().'/nova-draft-'.bin2hex(random_bytes(10));
+$slug = 'nova-test-'.bin2hex(random_bytes(6));
+$uri = 'zonadvies/'.$slug;
+$delivery = ['id'=>'00000000-0000-4000-8000-000000000001','site_id'=>'00000000-0000-4000-8000-000000000002',
+    'client_id'=>'11','domain_id'=>'12','content_item_id'=>'13','version_number'=>1,
+    'url_id'=>'100','content_item_version_id'=>'101','source_sha256'=>str_repeat('e',64),
+    'language'=>$site->language,'url'=>'http://localhost:18751/'.$uri,'publication_status'=>'draft'];
+$plan = ['scope'=>[$site->id,$example->sectionId,$example->typeId,$example->id],
+    'values'=>['title'=>'Local review','bodyHeading'=>'Lokale inspectie','demoBody'=>'0'],'omit_on_create'=>['editorNote']];
+try {
+    $id = DraftWriter::create($dir,$delivery,$plan,(string)$actor->id);
+    $draft = Entry::find()->id($id)->siteId($site->id)->drafts(null)->status(null)->one();
+    if (!$draft || !$draft->getIsUnpublishedDraft() || $draft->uri !== $uri || $draft->title !== 'Local review'
+        || $draft->bodyHeading !== 'Lokale inspectie' || $draft->demoBody !== '0' || trim((string)$draft->editorNote) !== ''
+        || $draft->serviceCopy !== $example->serviceCopy || $draft->getAuthor()?->id !== $actor->id
+        || DraftWriter::create($dir,$delivery,$plan,(string)$actor->id) !== $id) {
+        throw new RuntimeException('Native draft or replay did not match.');
+    }
+    $headers = get_headers('http://127.0.0.1/'.$uri,false,stream_context_create(['http'=>['header'=>"Host: localhost:18751\r\n",'follow_location'=>0]]));
+    if (!preg_match('/^HTTP\/\S+ 404\b/', $headers[0] ?? '')) { throw new RuntimeException('Guest preview did not return 404.'); }
+    try {
+        DraftWriter::create($dir,['url'=>$example->getUrl()]+$delivery,$plan,(string)$actor->id);
+        throw new LogicException('Occupied URL accepted.');
+    } catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'already in use')) { throw $e; } }
+    $recordPath = $dir.'/'.hash('sha256',json_encode([$site->id,$uri],JSON_THROW_ON_ERROR));
+    $record = json_decode(file_get_contents($recordPath),true,flags:JSON_THROW_ON_ERROR);
+    unset($record['committed']);
+    file_put_contents($recordPath,json_encode($record,JSON_THROW_ON_ERROR));
+    if (DraftWriter::create($dir,$delivery,$plan,(string)$actor->id) !== $id
+        || empty(json_decode(file_get_contents($recordPath),true)['committed'])) {
+        throw new RuntimeException('Could not recover after interruption.');
+    }
+    if (!Craft::$app->getElements()->deleteElement($draft)) { throw new RuntimeException('Could not remove the test draft.'); }
+    $draft = null;
+    try {
+        DraftWriter::create($dir,$delivery,$plan,(string)$actor->id);
+        throw new LogicException('Recreated an externally removed draft.');
+    } catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'was removed')) { throw $e; } }
+    echo "Craft native draft, field preservation, omission, actor, replay, URL collision and guest visibility passed\n";
+} finally {
+    if (isset($draft) && $draft && $draft->getIsUnpublishedDraft() && $draft->slug === $slug) {
+        Craft::$app->getElements()->deleteElement($draft);
+    }
+    foreach (glob($dir.'/*') as $file) { unlink($file); }
+    if (is_dir($dir)) { rmdir($dir); }
+}

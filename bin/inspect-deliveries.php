@@ -76,6 +76,12 @@ try {
         || !uuid($site) || !$token || preg_match('/[\r\n\x00]/', $token)) {
         throw new RuntimeException('Configure NOVA_SERVICE_URL, NOVA_SITE_ID and NOVA_SITE_TOKEN.');
     }
+    $draftId = in_array('--create-draft',$argv,true) ? getenv('NOVA_CREATE_DRAFT_DELIVERY') : null;
+    $actorId = getenv('NOVA_POSTING_USER_ID') ?: '';
+    if ($draftId !== null && (!uuid($draftId) || !$actorId || !isset($directory))) {
+        throw new RuntimeException('Draft creation requires a delivery UUID, posting user ID and the saved site connection.');
+    }
+    $draftCreated = false;
     $planning = in_array('--plan', $argv, true);
     if ($planning && !isset($directory)) { throw new RuntimeException('Use the saved site connection when resolving synchronized layouts.'); }
     $path = "$base/v1/sites/$site/deliveries";
@@ -99,8 +105,8 @@ try {
             throw new RuntimeException('Snapshot integrity or attempt identity mismatch.');
         }
         $snapshot = json_decode($bytes, true, 64, JSON_THROW_ON_ERROR);
-        foreach (['id', 'content_item_version_id', 'source_sha256'] as $key) {
-            if (!isset($item[$key]) || ($snapshot[$key] ?? null) !== $item[$key]) {
+        foreach (['id', 'content_item_version_id', 'source_sha256'] as $property) {
+            if (!isset($item[$property]) || ($snapshot[$property] ?? null) !== $item[$property]) {
                 throw new RuntimeException('Snapshot identity differs from discovery.');
             }
         }
@@ -109,12 +115,17 @@ try {
         }
         if ($record) { $record('Snapshot verified', $id); }
         $result[$id] = ['delivery_id' => $id, 'version_id' => $snapshot['content_item_version_id']];
+        if ($id === $draftId) {
+            $result[$id]['draft_id'] = \InSpace\NovaCraft\Connection::createDraft($directory,$key,$base,$site,$snapshot,$actorId);
+            $draftCreated = true;
+        }
         if ($planning) {
             $plan = \InSpace\NovaCraft\DeliveryPlan::resolve($directory,$base,$site,$snapshot);
             $result[$id]['destination_fields'] = array_keys($plan['values']);
             $result[$id]['omitted_on_create'] = $plan['omit_on_create'];
         }
     }
+    if ($draftId && !$draftCreated) { throw new RuntimeException('The selected delivery was not found on this discovery page.'); }
     echo json_encode(['items' => array_values($result), 'next_cursor' => $page['next_cursor']], JSON_THROW_ON_ERROR) . PHP_EOL;
 } catch (Throwable $error) {
     if (isset($record) && $record && !empty($token)) {
