@@ -24,7 +24,7 @@ try {
     $removed = LayoutRules::handle($dir, $scope, 'body', ['revision' => '2', 'purpose' => 'unmapped'] + $save);
     check($removed['rule'] === null && $removed['mappedFields'] === ['heading'], 'Unmapping must preserve other saved fields.');
     $available = array_fill_keys(['body', 'meta_title', 'meta_description'], true);
-    $changes = ['body' => ['purpose' => 'intro'], 'meta_title' => ['purpose' => 'title'], 'meta_description' => ['purpose' => 'meta_description']];
+    $changes = ['body' => ['purpose' => 'intro'], 'meta_title' => ['purpose' => 'title','instructions'=>'Keep the town name.'], 'meta_description' => ['purpose' => 'meta_description']];
     $batch = ['operation' => 'saveLayout', 'contentType' => 'category', 'revision' => '0', 'changes' => json_encode($changes)];
     $result = LayoutRules::handle($dir, $scope, 'body', $batch, $available);
     check($result['revision'] === 1 && count($result['fields']) === 3, 'A layout must commit all changes in one revision.');
@@ -46,7 +46,20 @@ try {
     check($projection['targets'][$request['definition']['fields'][1]['id']] === 'meta_title', 'Delivery target must resolve to the exact native field.');
     try { LayoutRules::handle($dir, $scope, 'body', $project, ['body'=>true]); throw new RuntimeException('Missing target accepted.'); }
     catch (InvalidArgumentException $expected) {}
-    echo "19 layout revision and projection checks passed\n";
+    $renamed = ['body'=>true,'search_title'=>true,'meta_description'=>true];
+    $repair = ['revision'=>'2','changes'=>'{}','repairs'=>'{"meta_title":"search_title"}'] + $batch;
+    try { LayoutRules::handle($dir,$scope,'body',$repair,$available); throw new RuntimeException('Removed a field that reappeared.'); }
+    catch (InvalidArgumentException $expected) {}
+    try { LayoutRules::handle($dir,$scope,'body',['repairs'=>'{"meta_title":"meta_description"}']+$repair,$renamed); throw new RuntimeException('Overwrote another rule.'); }
+    catch (InvalidArgumentException $expected) {}
+    $fixed = LayoutRules::handle($dir,$scope,'body',$repair,$renamed);
+    check($fixed['revision'] === 3 && !isset($fixed['fields']['meta_title']) && $fixed['fields']['search_title'] === $result['fields']['meta_title'], 'Repair must move the original rule.');
+    check(LayoutRules::handle($dir,$scope,'body',$repair,$renamed)['conflict'], 'A stale repair must not be applied.');
+    $pruned = LayoutRules::handle($dir,$scope,'body',['revision'=>'3','repairs'=>'{"meta_description":""}']+$repair,['body'=>true,'search_title'=>true]);
+    check($pruned['revision'] === 4 && array_keys($pruned['fields']) === ['body','search_title'], 'Explicit removal must preserve siblings.');
+    $projection = LayoutRules::handle($dir,$scope,'body',$project,['body'=>true,'search_title'=>true]);
+    check($projection['omissions'] === ['body'] && array_values($projection['targets']) === ['search_title'], 'Repaired layout should synchronize with the new handle.');
+    echo "Layout revision, missing-field repair and projection checks passed\n";
 } finally {
     foreach (glob($dir . '/*') as $scopeDirectory) {
         foreach (glob($scopeDirectory . '/*') as $file) { unlink($file); }

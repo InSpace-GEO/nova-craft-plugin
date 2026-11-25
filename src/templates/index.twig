@@ -59,6 +59,10 @@
           </select></label>
           <div class="nova-rules">
           <fieldset data-rule-inputs disabled>
+            <details data-missing-fields open hidden><summary>Missing destination fields</summary>
+              <p>Choose a replacement or remove the rule, then save the layout before syncing.</p>
+              <div data-repair-list></div>
+            </details>
             <label>What type of content should go in this field?<select name="purpose"></select></label>
             <label hidden>Name this custom purpose<input type="text" name="customPurpose" maxlength="160"></label>
             <details data-guidance><summary>Extra Field Context</summary><label>Field guidance<textarea name="instructions" maxlength="1000"></textarea></label></details>

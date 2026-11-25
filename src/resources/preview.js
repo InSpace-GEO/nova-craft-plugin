@@ -194,6 +194,38 @@ function setupRules(form) {
     form.querySelector('[data-guidance]').hidden = ['unmapped', 'omit'].includes(current.purpose);
     if (current.purpose === 'custom') form.querySelector('[data-guidance]').open = true;
   }
+  function renderRepairs() {
+    const group = form.querySelector('[data-missing-fields]');
+    const list = group.querySelector('[data-repair-list]');
+    list.replaceChildren();
+    const missing = Object.keys(model.fields).filter(handle => !Object.hasOwn(model.purposes, handle));
+    group.hidden = missing.length === 0;
+    for (const handle of missing) {
+      const saved = model.fields[handle];
+      const row = document.createElement('label');
+      row.textContent = handle + ' · ' + (saved.label || saved.purpose);
+      const select = document.createElement('select');
+      select.add(new Option('Keep rule for now', 'keep'));
+      select.add(new Option('Remove rule from layout', 'remove'));
+      for (const option of field.options) {
+        const target = option.value;
+        if (Object.hasOwn(model.fields, target) || Object.hasOwn(model.changes, target)
+            || !Object.hasOwn(model.purposes[target] || {}, saved.purpose)) continue;
+        select.add(new Option('Move to ' + option.textContent.trim(), 'move:' + target));
+      }
+      const selected = model.repairs[handle];
+      select.value = selected === undefined ? 'keep' : selected === '' ? 'remove' : 'move:' + selected;
+      select.onchange = () => {
+        if (select.value === 'keep') delete model.repairs[handle];
+        else model.repairs[handle] = select.value === 'remove' ? '' : select.value.slice(5);
+        model.edited = true;
+        updateLeaveWarning();
+        status.textContent = 'Unsaved layout changes.';
+      };
+      row.append(select);
+      list.append(row);
+    }
+  }
   function renderSeo() {
     seo.replaceChildren();
     for (const dest of field.options) {
@@ -243,11 +275,12 @@ function setupRules(form) {
       form.dispatchEvent(new CustomEvent('nova-preview-values', {detail:model.previewValues}));
       renderField();
       renderSeo();
+      renderRepairs();
       save.disabled = Boolean(model.conflict || model.busy);
       form.querySelector('[data-rule-inputs]').disabled = save.disabled;
       reload.hidden = !model.conflict;
       status.textContent = model.conflict ? 'A newer layout revision exists. Reload before saving.' :
-        Object.keys(model.changes).length ? 'Unsaved layout changes.' : model.revision ? 'Saved layout · Revision ' + model.revision : 'New layout.';
+        (Object.keys(model.changes).length || Object.keys(model.repairs).length) ? 'Unsaved layout changes.' : model.revision ? 'Saved layout · Revision ' + model.revision : 'New layout.';
       return;
     }
     const seq = ++ticket;
@@ -265,6 +298,7 @@ function setupRules(form) {
       }
       data.set('revision', String(previous.revision));
       data.set('changes', JSON.stringify(previous.changes));
+      data.set('repairs', JSON.stringify(previous.repairs));
     }
     if (form.dataset.ruleAction) data.set('action', form.dataset.ruleAction);
     const saving = operation === 'saveLayout';
@@ -291,7 +325,7 @@ function setupRules(form) {
         throw new Error(reason);
       }
       if (!Number.isInteger(result.revision) || !result.purposes || !result.fields) throw new Error();
-      const next = {revision:result.revision, purposes:result.purposes, fields:result.fields, previewValues:result.previewValues, changes:Object.create(null)};
+      const next = {revision:result.revision, purposes:result.purposes, fields:result.fields, previewValues:result.previewValues, changes:Object.create(null), repairs:Object.create(null)};
       if (!result.revision) {
         for (const handle of Object.keys(result.purposes)) {
           const source = seoSource(handle);
@@ -306,6 +340,7 @@ function setupRules(form) {
       form.dispatchEvent(new CustomEvent('nova-preview-values', {detail:model.previewValues}));
       renderField();
       renderSeo();
+      renderRepairs();
       save.disabled = false;
       status.textContent = result.revision ? 'Saved layout · Revision ' + result.revision : 'New layout.';
     } catch (error) {
@@ -329,7 +364,7 @@ function setupRules(form) {
   save.onclick = () => load('saveLayout');
   const sync = form.querySelector('[data-sync-layout]');
   sync.onclick = async () => {
-    if (!model?.revision || model.conflict || model.busy || Object.keys(model.changes).length) {
+    if (!model?.revision || model.conflict || model.busy || Object.keys(model.changes).length || Object.keys(model.repairs).length) {
       status.textContent = 'Save this layout before synchronizing it.';
       return;
     }

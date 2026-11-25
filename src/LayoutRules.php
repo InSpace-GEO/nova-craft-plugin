@@ -110,6 +110,26 @@ final class LayoutRules
                     }
                 }
                 $next = $layout['fields'];
+                if ($operation === 'saveLayout') {
+                    $repairs = json_decode((string)($input['repairs'] ?? '{}'), true);
+                    if (!is_array($repairs) || count($repairs) > count($next)) {
+                        throw new InvalidArgumentException('Invalid missing-field repairs.');
+                    }
+                    foreach ($repairs as $missing => $target) {
+                        if (!isset($next[$missing]) || array_key_exists($missing,$available) || !is_string($target)) {
+                            throw new InvalidArgumentException('Field availability changed. Reload the layout before repairing it.');
+                        }
+                        if ($target !== '') {
+                            $rule = $next[$missing];
+                            if (!array_key_exists($target,$available) || isset($next[$target]) || array_key_exists($target,$changes)
+                                || !isset(self::purposes($target,$type,$available[$target])[$rule['purpose']])) {
+                                throw new InvalidArgumentException('Choose an available, unmapped field that supports this purpose.');
+                            }
+                            $next[$target] = $rule;
+                        }
+                        unset($next[$missing]);
+                    }
+                }
                 foreach ($changes as $handle => $change) {
                     if (!isset($available[$handle]) || !is_array($change)) {
                         throw new InvalidArgumentException('A destination field is no longer available.');
