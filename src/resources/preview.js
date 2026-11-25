@@ -168,7 +168,6 @@ function setupRules(form) {
     active = identity;
     const previous = edits.get(identity);
     const data = new FormData(form);
-    data.delete('value');
     data.set('operation', operation);
     data.set('contentType', type.value);
     if (operation === 'saveLayout') {
@@ -245,39 +244,15 @@ function setup(form) {
   setupRules(form);
   const entry = form.querySelector('[name="entryId"], [name="entry"], [name="page_id"]');
   const field = form.elements.field;
-  const copy = form.elements.value;
   const frame = form.querySelector('iframe');
   const status = form.querySelector('.nova-status');
-  const submit = form.querySelector('[type="submit"]');
-  const versions = form.querySelectorAll('[data-version]');
-  const edits = new Map();
-  const key = () => entry.value + ':' + field.value;
-  let proposed = true;
   let restore = () => {};
-  let target = null;
   let loading = false;
-
-  function paint() {
-    restore();
-    restore = () => {};
-    if (!target) return;
-    const nodes = Array.from(target.childNodes);
-    const outline = target.style.outline;
-    target.style.outline = '3px solid #8511d9';
-    if (proposed && copy.value) target.textContent = copy.value;
-    restore = () => {
-      if (proposed || nodes.some(node => node.parentNode !== target)) target.replaceChildren(...nodes);
-      target.style.outline = outline;
-    };
-    status.textContent = proposed && copy.value
-      ? 'Showing your proposed copy in the selected field.'
-      : 'Showing the current page with the selected field outlined.';
-  }
+  form.addEventListener('submit', event => event.preventDefault());
 
   function selectTarget() {
     restore();
     restore = () => {};
-    target = null;
     if (loading) return;
     const region = frame.contentDocument?.querySelector('main');
     const matches = Array.from(region?.querySelectorAll('[data-nova-field]') ?? [])
@@ -295,13 +270,16 @@ function setup(form) {
       });
     }
     if (matches?.length === 1) {
-      target = matches[0];
-      paint();
+      const target = matches[0];
+      const outline = target.style.outline;
+      target.style.outline = '3px solid #8511d9';
+      restore = () => { target.style.outline = outline; };
+      status.textContent = 'Highlighted ' + field.selectedOptions[0].textContent.trim() + '.';
       const offset = target.getBoundingClientRect().top;
       if (offset < 0 || offset > frame.clientHeight - 40) frame.contentWindow.scrollBy(0, offset - 32);
     } else {
       status.textContent = region
-        ? 'This field has no unique visible target on the page. You can still review the entered text in the CMS copy.'
+        ? 'This field has no unique visible target on the example page. Use the field list to configure its mapping.'
         : 'The page preview is unavailable.';
     }
   }
@@ -309,16 +287,7 @@ function setup(form) {
   function load() {
     restore();
     restore = () => {};
-    target = null;
-    copy.value = edits.get(key()) ?? '';
-    const selected = entry.selectedOptions[0];
-    const existing = form.querySelector('[data-existing]');
-    if (existing) {
-      existing.hidden = !selected?.dataset.workingCopy;
-      if (!existing.hidden) existing.querySelector('a').href = selected.dataset.workingCopy;
-    }
-    submit.disabled = !selected || !field.value || Boolean(selected.dataset.workingCopy);
-    const url = selected?.dataset.url;
+    const url = entry.selectedOptions[0]?.dataset.url;
     if (!url || new URL(url, location.href).origin !== location.origin) {
       frame.removeAttribute('src');
       frame.hidden = true;
@@ -331,20 +300,8 @@ function setup(form) {
     frame.src = url;
   }
 
-  versions.forEach(button => button.addEventListener('click', () => {
-    proposed = button.dataset.version === 'proposed';
-    versions.forEach(tab => tab.setAttribute('aria-pressed', String(tab === button)));
-    paint();
-  }));
-  copy.addEventListener('input', () => {
-    edits.set(key(), copy.value);
-    paint();
-  });
   entry.addEventListener('change', load);
-  field.addEventListener('change', () => {
-    copy.value = edits.get(key()) ?? '';
-    selectTarget();
-  });
+  field.addEventListener('change', selectTarget);
   frame.addEventListener('load', () => { if (!frame.hidden) { loading = false; selectTarget(); } });
   load();
 }

@@ -24,7 +24,7 @@
       <header class="nova-head"><h2>{{ section.name }} · {{ entryType.name }}</h2></header>
       {% if editable|length and examples|length %}
       <form method="post" data-nova-preview class="nova-workspace" data-rule-url="{{ cpUrl('nova') }}" data-rule-action="nova/draft/rule">
-        {{ csrfInput() }}{{ actionInput('nova/draft/create') }}
+        {{ csrfInput() }}
         {{ hiddenInput('siteId', craft.app.sites.currentSite.id) }}
         <div class="nova-controls">
           <label>Example entry<select name="entryId" required>
@@ -42,21 +42,16 @@
           </fieldset>
           <div class="nova-rule-actions"><button type="button" class="nova-button nova-button-primary" data-save-layout disabled>Save layout</button><button type="button" class="nova-button-text" data-reload-rule hidden>Reload layout</button></div>
           <p class="nova-help" data-rule-status role="status"></p>
-        </div><label>Test copy<textarea name="value" placeholder="Write the replacement text…" required></textarea></label>
-          <button class="nova-save" type="submit">Create preview draft</button>
+        </div>
         </div>
         <div class="nova-preview">
   <div class="nova-toolbar"><h3>Page preview</h3>
-    <div class="nova-switch" role="group" aria-label="Preview version">
-      <button type="button" data-version="original" aria-pressed="false">Original</button>
-      <button type="button" data-version="proposed" aria-pressed="true">Proposed</button>
-    </div>
   </div>
   <iframe title="Selected page preview" sandbox="allow-same-origin"></iframe>
   <p class="nova-status" role="status"></p>
 </div>
       </form>
-      {% else %}<p class="nova-controls">This entry type needs an example entry and a plain-text field for draft review.</p>{% endif %}
+      {% else %}<p class="nova-controls">This entry type needs an example entry and a plain-text field for field mapping.</p>{% endif %}
       <details><summary>Field inventory ({{ fields|length }})</summary><table><thead><tr><th>Field</th><th>Handle</th><th>Type</th></tr></thead><tbody>
         {% for field in fields %}<tr><td>{{ field.name }}</td><td><code>{{ field.handle }}</code></td><td>{{ field.displayName() }}</td></tr>{% endfor %}
       </tbody></table></details>

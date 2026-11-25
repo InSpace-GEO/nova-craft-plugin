@@ -1,12 +1,12 @@
 # NOVA Craft CMS plugin
 
-Open NOVA in the control panel. Select a service entry and a plain-text field, enter proposed copy and create a native preview draft.
+Open NOVA field mapping in the CMS admin to configure a layout using an existing example page.
 
 ## Guided layout editor
 
-The editor follows the WordPress plugin’s static-layout workflow. Choose the NOVA content type and native destination, choose an example, then configure its content rules. Select a field from the list or click a uniquely identified field on the page. Original and Proposed compare test copy in the preview.
+The editor follows the WordPress plugin’s static-layout workflow. Choose the NOVA content type and native destination, choose an example, then configure its content rules. Select a field from the list or click a uniquely identified field on the page. The preview displays the existing page and outlines the selected field. Posting-service performs content adaptation.
 
-Configure multiple fields before choosing **Save layout**. One save commits the field purposes, custom-purpose guidance and SEO selections together as a local revision. **Keep existing content** removes a field binding. Under **SEO metadata**, select the destination for NOVA's SEO title or meta description. New layouts preselect recognized native SEO fields. Previously saved layouts retain their selections. Creating a native review draft is a separate action. Synchronizing the layout to posting-service is pending.
+Configure multiple fields before choosing **Save layout**. One save commits the field purposes, custom-purpose guidance and SEO selections together as a local revision. **Keep existing content** removes a field binding. Under **SEO metadata**, select the destination for NOVA's SEO title or meta description. New layouts preselect recognized native SEO fields. Previously saved layouts retain their selections. Synchronizing the layout to posting-service is pending.
 
 Run `docker compose exec -T web php /extension/tests/layout-rules.php` to verify revision, field, content type and locale isolation.
 
@@ -30,7 +30,7 @@ Use `docker compose stop` and `docker compose start` for an existing installatio
 
 ## Delivery compatibility
 
-This development version supports manual native review and a same-origin preview. Example templates use a data-nova-field attribute to identify a field in the main page region. Ambiguous or absent markers use the field list. Automatic delivery execution, pinned mapping synchronization, multilingual writes, rich or repeated content, media imports and durable receipt recovery still need implementation and integration tests. The exception scenarios in [WordPress parity](docs/wordpress-parity.md) are acceptance criteria.
+This development version supports layout mapping and a same-origin design preview. Example templates use a data-nova-field attribute to identify a field in the main page region. Ambiguous or absent markers use the field list. Automatic delivery execution, pinned mapping synchronization, multilingual writes, rich or repeated content, media imports and durable receipt recovery still need implementation and integration tests. The exception scenarios in [WordPress parity](docs/wordpress-parity.md) are acceptance criteria.
 
 The read-only command `php bin/inspect-deliveries.php` inspects the first page of discovery results using NOVA_SERVICE_URL, NOVA_SITE_ID and NOVA_SITE_TOKEN. It checks the site's identity, discovery identity, strong ETag and attempt header for each fetched snapshot. It outputs delivery identifiers and the cursor. Run `docker compose exec -T web sh /extension/tests/inspect-deliveries.sh` for the local fixture and rejected credential checks.
 

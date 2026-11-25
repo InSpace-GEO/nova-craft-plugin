@@ -29,7 +29,7 @@ final class DraftController extends Controller
         if (!$field instanceof PlainText) {
             throw new BadRequestHttpException('Choose a plain-text field on this entry.');
         }
-        return [$entry, $handle, $user];
+        return [$entry, $handle];
     }
 
     public function actionRule(): Response
@@ -46,16 +46,5 @@ final class DraftController extends Controller
         } catch (\InvalidArgumentException $error) {
             throw new BadRequestHttpException($error->getMessage());
         }
-    }
-
-    public function actionCreate(): Response
-    {
-        [$entry, $handle, $user] = $this->editableField();
-        $value = Craft::$app->getRequest()->getRequiredBodyParam('value');
-        if (!is_string($value)) { throw new BadRequestHttpException('Enter plain text.'); }
-        $draft = Craft::$app->getDrafts()->createDraft($entry, $user->id, 'NOVA field preview', null, [
-            'fieldValues' => [$handle => $value],
-        ]);
-        return $this->redirect($draft->getCpEditUrl());
     }
 }

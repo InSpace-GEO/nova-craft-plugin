@@ -14,9 +14,7 @@
 .nova-choice strong {font-size:20px;margin-bottom:6px;}
 .nova-choice span {font-size:14px;}
 .nova-publishing-app[data-step="2"] .nova-controls label:not(:first-of-type),
-.nova-publishing-app[data-step="2"] .nova-controls button[type=submit],
 .nova-publishing-app[data-step="2"] details,
-.nova-publishing-app[data-step="2"] .nova-switch,
 .nova-publishing-app[data-step="3"] [data-next] {display:none;}
 .nova-editor {
   --nova-ink: #0b0b0c;
@@ -46,9 +44,6 @@
 .nova-editor button.nova-save { padding:11px 16px; background:var(--nova-accent); color:white; border:0; border-radius:6px; cursor:pointer; font:600 14px/1.5 var(--nova-font); }
 .nova-editor button:disabled { opacity:.55; cursor:default; }
 .nova-editor .nova-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
-.nova-editor .nova-switch { display:flex; border:1px solid var(--nova-line); border-radius:6px; padding:3px; background:#f5f6f3; }
-.nova-editor .nova-switch button { border:0; border-radius:4px; padding:5px 10px; background:transparent; color:var(--nova-muted); font:600 13px/1.5 var(--nova-font); cursor:pointer; }
-.nova-editor .nova-switch button[aria-pressed=true] { background:#fff; color:var(--nova-accent); box-shadow:0 1px 3px #27374235; }
 .nova-editor iframe { display:block; width:100%; height:clamp(280px,42vh,480px); border:1px solid var(--nova-line); border-radius:6px; background:#fff; }
 .nova-editor .nova-status, .nova-editor .nova-help { margin:10px 0; color:var(--nova-muted); font:400 14px/1.5 var(--nova-font); }
 .nova-editor details { border-top:1px solid var(--nova-line); padding:12px 22px; }
@@ -62,7 +57,6 @@
   .nova-editor .nova-controls,.nova-editor .nova-preview {padding:16px;}
 }
 .nova-publishing-app .nova-save {background:var(--nova-space-green)!important;color:var(--nova-ink)!important;border-radius:999px!important;}
-.nova-publishing-app .nova-editor .nova-switch button[aria-pressed=true] {color:var(--nova-purple);background:var(--nova-purple-wash);}
 .nova-publishing-app .nova-editor .nova-head {background:white;}
 @media(max-width:600px){.nova-publishing-app {padding:14px;}.nova-publishing-app .nova-brand-header {flex-wrap:wrap;gap:12px;}.nova-destination {padding:16px;}}
 
