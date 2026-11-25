@@ -1,7 +1,8 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>{{ entry.title }}</title>
+<title>{{ entry.seoTitle ?: entry.title ?: entry.section.name }}</title>
+{% if entry.metaDescription %}<meta name="description" content="{{ entry.metaDescription }}">{% endif %}
 <main>
   <h1>{{ entry.title ?: entry.section.name }}</h1>
   <p data-nova-field="serviceCopy">{{ entry.serviceCopy ?: 'Example service description' }}</p>

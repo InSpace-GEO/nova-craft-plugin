@@ -23,7 +23,18 @@ try {
     check(LayoutRules::handle($dir, ['de','service-example'], 'heading', $read)['revision'] === 0, 'Native scopes must remain isolated.');
     $removed = LayoutRules::handle($dir, $scope, 'body', ['revision' => '2', 'purpose' => 'unmapped'] + $save);
     check($removed['rule'] === null && $removed['mappedFields'] === ['heading'], 'Unmapping must preserve other saved fields.');
-    echo "9 layout revision checks passed\n";
+    $available = array_fill_keys(['body', 'meta_title', 'meta_description'], true);
+    $changes = ['body' => ['purpose' => 'intro'], 'meta_title' => ['purpose' => 'title'], 'meta_description' => ['purpose' => 'meta_description']];
+    $batch = ['operation' => 'saveLayout', 'contentType' => 'category', 'revision' => '0', 'changes' => json_encode($changes)];
+    $result = LayoutRules::handle($dir, $scope, 'body', $batch, $available);
+    check($result['revision'] === 1 && count($result['fields']) === 3, 'A layout must commit all changes in one revision.');
+    check(isset($result['purposes']['body']['top_content']), 'Category fields must expose category roles.');
+    $invalid = ['changes' => json_encode(['body' => ['purpose' => 'cta'], 'missing' => ['purpose' => 'custom']]), 'revision' => '1'] + $batch;
+    try { LayoutRules::handle($dir, $scope, 'body', $invalid, $available); throw new RuntimeException('Invalid native field accepted.'); }
+    catch (InvalidArgumentException $expected) {}
+    $reloaded = LayoutRules::handle($dir, $scope, 'body', ['contentType' => 'category'] + $read, $available);
+    check($reloaded === $result, 'A rejected batch must preserve every saved field.');
+    echo "12 layout revision checks passed\n";
 } finally {
     foreach (glob($dir . '/*') as $scopeDirectory) {
         foreach (glob($scopeDirectory . '/*') as $file) { unlink($file); }

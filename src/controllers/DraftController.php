@@ -36,9 +36,13 @@ final class DraftController extends Controller
     {
         [$entry, $handle] = $this->editableField();
         $this->requireAdmin();
+        $available = [];
+        foreach ($entry->getFieldLayout()->getCustomFields() as $field) {
+            if ($field instanceof PlainText) { $available[$field->handle] = true; }
+        }
         try {
             return $this->asJson(LayoutRules::handle(Craft::$app->getPath()->getStoragePath() . '/nova-layouts',
-                [$entry->siteId, $entry->sectionId, $entry->typeId, $entry->id], $handle, Craft::$app->getRequest()->getBodyParams()));
+                [$entry->siteId, $entry->sectionId, $entry->typeId, $entry->id], $handle, Craft::$app->getRequest()->getBodyParams(), $available));
         } catch (\InvalidArgumentException $error) {
             throw new BadRequestHttpException($error->getMessage());
         }

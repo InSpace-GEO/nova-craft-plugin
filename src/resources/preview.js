@@ -64,90 +64,181 @@ function setupWizard(shell) {
 }
 
 function setupRules(form) {
-  const save = form.querySelector('[data-save-rule]');
-  const reload = form.querySelector('[data-reload-rule]');
-  const status = form.querySelector('[data-rule-status]');
+  const shell = form.closest('[data-nova-wizard]');
+  const entry = form.querySelector('select');
+  const field = form.elements.field;
+  const type = shell.querySelector('[data-type]');
   const purpose = form.elements.purpose;
   const instructions = form.elements.instructions;
-  const entry = form.querySelector('select');
-  const shell = form.closest('[data-nova-wizard]');
-  const contentType = shell.querySelector('[data-type]');
-  const pending = new Map();
-  const binding = () => JSON.stringify([contentType.value,entry.value,form.elements.field.value]);
-  let revision = null;
-  let sequence = 0;
-  function remember() {
-    pending.set(binding(), {purpose:purpose.value,instructions:instructions.value,revision});
-    status.textContent = 'Unsaved content rule.';
+  const label = form.elements.customPurpose;
+  const save = form.querySelector('[data-save-layout]');
+  const reload = form.querySelector('[data-reload-rule]');
+  const status = form.querySelector('[data-rule-status]');
+  const seo = form.querySelector('[data-seo-fields]');
+  const edits = new Map();
+  const scope = () => JSON.stringify([type.value, entry.value]);
+  let model;
+  let active;
+  let ticket = 0;
+
+
+  function seoSource(handle) {
+    const key = handle.replace(/_/g, '').toLowerCase();
+    if (['seotitle', 'metatitle'].includes(key)) return 'title';
+    if (['seodescription', 'metadescription'].includes(key)) return 'meta_description';
+    return null;
   }
-  async function request(operation) {
-    const key = binding();
-    const ticket = ++sequence;
-    save.disabled = true;
-    reload.hidden = true;
+  function rule(handle) {
+    return model.changes[handle] ?? model.fields[handle] ?? {purpose:'unmapped', instructions:''};
+  }
+  function dirty(handle, value) {
+    model.changes[handle] = value;
+    status.textContent = 'Unsaved layout changes.';
+  }
+  function renderField() {
+    if (!model) return;
+    const handle = field.value;
+    const current = rule(handle);
+    const options = {...model.purposes[handle]};
+    if (!(current.purpose in options)) options[current.purpose] = 'Existing mapping: ' + current.purpose;
+    purpose.replaceChildren(...Object.entries(options).map(([value, text]) => new Option(text, value)));
+    purpose.value = current.purpose;
+    instructions.value = current.instructions || '';
+    label.value = current.label || '';
+    label.closest('label').hidden = current.purpose !== 'custom';
+    form.querySelector('[data-guidance]').hidden = current.purpose === 'unmapped';
+    if (current.purpose === 'custom') form.querySelector('[data-guidance]').open = true;
+  }
+  function renderSeo() {
+    seo.replaceChildren();
+    for (const dest of field.options) {
+      const source = seoSource(dest.value);
+      if (!source) continue;
+      const handle = dest.value;
+      const row = document.createElement('div');
+      const title = document.createElement('label');
+      const enabled = document.createElement('input');
+      enabled.type = 'checkbox';
+      enabled.checked = rule(handle).purpose === source;
+      title.append(enabled, document.createTextNode(' ' + dest.textContent.trim() + ' ← NOVA ' + (source === 'title' ? 'title' : 'meta_description')));
+      const guidance = document.createElement('label');
+      guidance.textContent = 'Optional instructions';
+      const text = document.createElement('textarea');
+      text.maxLength = 1000;
+      text.value = rule(handle).instructions || '';
+      guidance.append(text);
+      guidance.hidden = !enabled.checked;
+      const update = () => {
+        guidance.hidden = !enabled.checked;
+        dirty(handle, {purpose:enabled.checked ? source : 'unmapped', instructions:text.value});
+        if (field.value === handle) renderField();
+      };
+      enabled.onchange = update;
+      text.oninput = update;
+      row.append(title, guidance);
+      seo.append(row);
+    }
+    if (!seo.children.length) seo.textContent = 'This design exposes no supported SEO title or meta description fields.';
+  }
+  function edit() {
+    if (!model) return;
+    const value = {purpose:purpose.value, instructions:instructions.value};
+    if (value.purpose === 'custom') value.label = label.value;
+    dirty(field.value, value);
+    renderField();
+    if (seoSource(field.value)) renderSeo();
+  }
+  async function load(operation = 'read') {
+    if (!entry.value || shell.dataset.step !== '3') return;
+    const identity = scope();
+    if (operation === 'read' && edits.has(identity)) {
+      ticket++;
+      active = identity;
+      model = edits.get(identity);
+      renderField();
+      renderSeo();
+      save.disabled = Boolean(model.conflict || model.busy);
+      form.querySelector('[data-rule-inputs]').disabled = save.disabled;
+      reload.hidden = !model.conflict;
+      status.textContent = model.conflict ? 'A newer layout revision exists. Reload before saving.' :
+        Object.keys(model.changes).length ? 'Unsaved layout changes.' : model.revision ? 'Saved layout · Revision ' + model.revision : 'New layout.';
+      return;
+    }
+    const seq = ++ticket;
+    active = identity;
+    const previous = edits.get(identity);
     const data = new FormData(form);
     data.delete('value');
     data.set('operation', operation);
-    data.set('contentType', contentType.value);
-    data.set('revision', String(revision));
+    data.set('contentType', type.value);
+    if (operation === 'saveLayout') {
+      for (const change of Object.values(previous.changes)) {
+        if (change.purpose === 'custom' && (!change.label?.trim() || !change.instructions?.trim())) {
+          status.textContent = 'Enter a name and guidance for each custom purpose.';
+          return;
+        }
+      }
+      data.set('revision', String(previous.revision));
+      data.set('changes', JSON.stringify(previous.changes));
+    }
     if (form.dataset.ruleAction) data.set('action', form.dataset.ruleAction);
-    status.textContent = operation === 'save' ? 'Saving…' : 'Loading content rule…';
-    purpose.disabled = instructions.disabled = true;
+    const saving = operation === 'saveLayout';
+    if (saving) previous.busy = true;
+    save.disabled = true;
+    form.querySelector('[data-rule-inputs]').disabled = true;
+    reload.hidden = true;
+    status.textContent = saving ? 'Saving layout…' : 'Loading layout…';
     try {
-      const reply = await fetch(form.dataset.ruleUrl, {method:'POST', body:data,
-        credentials:'same-origin', headers:{Accept:'application/json','X-Requested-With':'XMLHttpRequest'}});
-      if (!reply.ok) throw new Error();
-      const result = await reply.json();
-      if (ticket !== sequence || key !== binding()) return;
-      const draft = pending.get(key);
-      if (result.conflict || (draft && operation === 'read' && draft.revision !== result.revision)) {
-        status.textContent = 'Another editor saved a new revision. Reload it before saving your changes.';
-        reload.hidden = false;
+      const response = await fetch(form.dataset.ruleUrl, {method:'POST', body:data, credentials:'same-origin',
+        headers:{Accept:'application/json','X-Requested-With':'XMLHttpRequest'}});
+      if (!response.ok) throw new Error();
+      const result = await response.json();
+      if (result.conflict) {
+        previous.conflict = true;
+        if (active === identity) {
+          status.textContent = 'Another editor saved a newer revision. Reload the layout before saving.';
+          reload.hidden = false;
+        }
         return;
       }
-      if (!Number.isInteger(result.revision)) throw new Error();
-      revision = result.revision;
-      const saved = form.querySelector('[data-saved-fields]');
-      const links = saved.querySelector('div');
-      links.replaceChildren();
-      for (const option of form.elements.field.options) {
-        if (!result.mappedFields?.includes(option.value)) continue;
-        const link = document.createElement('button');
-        link.type = 'button';
-        link.className = 'nova-button-text';
-        link.textContent = option.textContent;
-        link.onclick = () => {
-          form.elements.field.value = option.value;
-          form.elements.field.dispatchEvent(new Event('change'));
-        };
-        links.append(link);
+      if (!Number.isInteger(result.revision) || !result.purposes || !result.fields) throw new Error();
+      const next = {revision:result.revision, purposes:result.purposes, fields:result.fields, changes:Object.create(null)};
+      if (!result.revision) {
+        for (const handle of Object.keys(result.purposes)) {
+          const source = seoSource(handle);
+          if (source) next.changes[handle] = {purpose:source, instructions:''};
+        }
       }
-      saved.hidden = !links.childElementCount;
-      if (operation === 'save') pending.delete(key);
-      const rule = pending.get(key) || result.rule;
-      purpose.value = rule?.purpose || 'content';
-      instructions.value = rule?.instructions || '';
-      status.textContent = pending.has(key) ? 'Unsaved content rule.' : result.rule
-        ? 'Saved on this site · Revision ' + revision : 'No saved rule for this field.';
+      if (seq !== ticket && operation === 'read') return;
+      edits.set(identity, next);
+      if (active !== identity) return;
+      model = next;
+      renderField();
+      renderSeo();
       save.disabled = false;
+      status.textContent = result.revision ? 'Saved layout · Revision ' + result.revision : 'New layout.';
     } catch {
-      if (ticket !== sequence) return;
-      status.textContent = 'Could not load or save this site’s content rule. Check your access and retry.';
-      reload.hidden = false;
+      if (seq === ticket) {
+        status.textContent = 'Could not load or save the layout. Retry or check your access.';
+        reload.hidden = false;
+      }
     } finally {
-      if (ticket === sequence) purpose.disabled = instructions.disabled = false;
+      if (saving) previous.busy = false;
+      if (active === identity && (seq === ticket || saving)) {
+        form.querySelector('[data-rule-inputs]').disabled = !model || model.conflict;
+      }
     }
   }
-  function read() {
-    if (shell.dataset.step === '3' && entry.value) request('read');
-  }
-  form.addEventListener('nova-rules-open', read);
-  entry.addEventListener('change', read);
-  form.elements.field.addEventListener('change', read);
-  purpose.addEventListener('change', remember);
-  instructions.addEventListener('input', remember);
-  save.addEventListener('click', () => request('save'));
-  reload.addEventListener('click', () => { pending.delete(binding()); read(); });
+  purpose.onchange = edit;
+  label.oninput = instructions.oninput = edit;
+  field.addEventListener('change', renderField);
+  entry.addEventListener('change', () => { model = null; load(); });
+  form.addEventListener('nova-rules-open', () => load());
+  save.onclick = () => load('saveLayout');
+  reload.onclick = () => {
+    if (model?.conflict && !confirm('Discard unsaved changes and reload the saved layout?')) return;
+    edits.delete(scope()); model = null; load();
+  };
 }
 
 function setup(form) {

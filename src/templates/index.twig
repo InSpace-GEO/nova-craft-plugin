@@ -34,11 +34,14 @@
           {% for field in editable %}<option value="{{ field.handle }}">{{ field.name }}</option>{% endfor %}
           </select></label>
           <div class="nova-rules">
-          <label>Field purpose<select name="purpose"><option value="content">Article content</option><option value="unmapped">Unmapped</option><option value="h1">Page heading</option><option value="title">SEO title</option><option value="meta_description">Meta description</option></select></label>
-          <details><summary>Optional content instructions</summary><label>Instructions<textarea name="instructions" maxlength="1000" placeholder="Describe what belongs in this field."></textarea></label></details>
-          <div class="nova-rule-actions"><button type="button" class="nova-button nova-button-primary" data-save-rule>Save content rule</button><button type="button" class="nova-button-text" data-reload-rule hidden>Reload saved rule</button></div>
+          <fieldset data-rule-inputs disabled>
+            <label>What type of content should go in this field?<select name="purpose"></select></label>
+            <label hidden>Name this custom purpose<input type="text" name="customPurpose" maxlength="160"></label>
+            <details data-guidance><summary>Extra Field Context</summary><label>Field guidance<textarea name="instructions" maxlength="1000"></textarea></label></details>
+            <details><summary>SEO metadata</summary><p>Choose which metadata fields NOVA should fill. Deselect a field to keep its existing value.</p><div data-seo-fields></div></details>
+          </fieldset>
+          <div class="nova-rule-actions"><button type="button" class="nova-button nova-button-primary" data-save-layout disabled>Save layout</button><button type="button" class="nova-button-text" data-reload-rule hidden>Reload layout</button></div>
           <p class="nova-help" data-rule-status role="status"></p>
-          <details data-saved-fields hidden><summary>Saved field rules</summary><div class="nova-rule-actions"></div></details>
         </div><label>Test copy<textarea name="value" placeholder="Write the replacement text…" required></textarea></label>
           <button class="nova-save" type="submit">Create preview draft</button>
         </div>

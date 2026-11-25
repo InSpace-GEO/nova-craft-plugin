@@ -6,7 +6,7 @@ Open NOVA in the control panel. Select a service entry and a plain-text field, e
 
 The editor follows the WordPress plugin’s static-layout workflow. Choose the NOVA content type and native destination, choose an example, then configure its content rules. Select a field from the list or click a uniquely identified field on the page. Original and Proposed compare test copy in the preview.
 
-Save a field purpose and optional instructions on this site. Each changed rule creates a revision for the selected content type and native example. “Unmapped” removes the selected field’s rule. Saving a rule, creating a review draft, and publishing through the CMS are separate operations. Local rules are available when reopening the same design. Synchronizing revisions to posting-service is pending.
+Configure multiple fields before choosing **Save layout**. One save commits the field purposes, custom-purpose guidance and SEO selections together as a local revision. **Keep existing content** removes a field binding. Under **SEO metadata**, select the destination for NOVA's SEO title or meta description. New layouts preselect recognized native SEO fields. Previously saved layouts retain their selections. Creating a native review draft is a separate action. Synchronizing the layout to posting-service is pending.
 
 Run `docker compose exec -T web php /extension/tests/layout-rules.php` to verify revision, field, content type and locale isolation.
 
