@@ -23,10 +23,19 @@ final class DeliveryWorker
                 throw new RuntimeException('Delivery queue checkpoint is invalid.');
             }
             $errors = [];
-            try {
-                $page = DeliveryPage::parse($discover($state['cursor']),$state['cursor']);
-            } catch (Throwable $e) {
-                $errors['discovery'] = $e->getMessage();
+            if (($state['discovery_retry']['due'] ?? 0) > $now) {
+                $errors['discovery'] = 'Waiting to retry delivery discovery.';
+            } else {
+                try {
+                    $page = DeliveryPage::parse($discover($state['cursor']),$state['cursor']);
+                } catch (Throwable $e) {
+                    $errors['discovery'] = $e->getMessage();
+                    $failures = min(8,1 + ($state['discovery_retry']['failures'] ?? 0));
+                    $due = $now + min(300,15 * 2 ** ($failures-1));
+                    if ($e instanceof ServiceReadError) { $due = max($due,$e->retryAt($now)); }
+                    $state['discovery_retry'] = ['failures'=>$failures,'due'=>$due];
+                    self::save($path,$state);
+                }
             }
             if (isset($page)) {
                 foreach ($page['items'] as $item) {
@@ -40,7 +49,10 @@ final class DeliveryWorker
                     $state['pending'][$id] = ['item'=>$item,'failures'=>0,'due'=>0];
                 }
                 $state['cursor'] = $page['next_cursor'];
-                if ($page['items']) { self::save($path,$state); }
+                if ($page['items'] || isset($state['discovery_retry'])) {
+                    unset($state['discovery_retry']);
+                    self::save($path,$state);
+                }
             }
             $processed = 0;
             $completed = [];
@@ -55,12 +67,16 @@ final class DeliveryWorker
                     $errors[$id] = $e->getMessage();
                     $job['failures']++;
                     $job['due'] = $now + min(3600,30 * 2 ** min(7,$job['failures']-1));
+                    if ($e instanceof ServiceReadError) { $job['due'] = max($job['due'],$e->retryAt($now)); }
                     unset($state['pending'][$id]);
                     $state['pending'][$id] = $job;
                 }
                 self::save($path,$state);
             }
-            return ['items'=>$completed,'next_cursor'=>$state['cursor'],'pending'=>count($state['pending']),'errors'=>$errors];
+            // A failed item has its own retry deadline. Keep scanning later discovery pages
+            // and processing already-due items without waiting for that deadline.
+            $moreWork = isset($page) && ($page['items'] !== [] || $processed > 10);
+            return ['items'=>$completed,'next_cursor'=>$state['cursor'],'pending'=>count($state['pending']),'errors'=>$errors,'more_work'=>$moreWork];
         } finally {
             flock($lock,LOCK_UN);
             fclose($lock);

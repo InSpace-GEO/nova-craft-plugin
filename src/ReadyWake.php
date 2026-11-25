@@ -43,14 +43,18 @@ final class ReadyWake
         if (!$lock || !flock($lock,LOCK_EX)) { throw new RuntimeException('Cannot lock ready notification.'); }
         try {
             $result = [];
+            $errors = [];
             while (self::pending($path)) {
                 $generation = file_get_contents($path);
                 $result = $run();
+                $errors = ($result['errors'] ?? []) + $errors;
+                if (!empty($result['more_work'])) { continue; }
                 if (!empty($result['busy']) || !empty($result['errors']) || !empty($result['pending'])) { break; }
                 // An additional empty page confirms discovery reached the end.
                 if (!empty($result['items'])) { continue; }
                 if (file_put_contents($path.'.done',$generation) !== 32) { throw new RuntimeException('Cannot checkpoint ready notification.'); }
             }
+            if (!empty($result['pending'])) { $result['errors'] = $errors; }
             return $result;
         } finally { flock($lock,LOCK_UN); fclose($lock); }
     }

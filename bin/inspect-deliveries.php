@@ -38,7 +38,8 @@ function readService(string $url, string $token): array
     }
     $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
     if ($status !== 200) {
-        throw new RuntimeException("Posting-service returned HTTP $status.");
+        require_once __DIR__.'/../src/ServiceReadError.php';
+        throw new \InSpace\NovaCraft\ServiceReadError($status,$headers['retry-after'][0] ?? '');
     }
     return [$body, $headers];
 }

@@ -1,6 +1,11 @@
 <?php
 use InSpace\NovaCraft\Connection;
 use InSpace\NovaCraft\ReadyWake;
+use InSpace\NovaCraft\DeliveryWorker;
+use InSpace\NovaCraft\ServiceReadError;
+require __DIR__.'/../src/ServiceReadError.php';
+require __DIR__.'/../src/DeliveryWorker.php';
+require __DIR__.'/../src/DeliveryPage.php';
 
 require __DIR__.'/../src/Connection.php';
 require __DIR__.'/../src/ReadyWake.php';
@@ -34,8 +39,53 @@ try {
     });
     checkReady($calls === 2 && !ReadyWake::pending($path));
     ReadyWake::drain($path,function () { throw new RuntimeException('Idle worker contacted service.'); });
+    $item = ['id'=>'00000000-0000-4000-8000-000000000001','content_item_version_id'=>'1',
+        'source_sha256'=>str_repeat('a',64),'created_at'=>'2026-01-01T00:00:00Z'];
+    $second = ['id'=>'00000000-0000-4000-8000-000000000002']+$item;
+    $cursors = $writes = [];
+    $discover = function ($cursor) use ($item,$second,&$cursors) {
+        $cursors[] = $cursor;
+        $page = match ($cursor) {
+            null => ['items'=>[$item],'next_cursor'=>'1'],
+            '1' => ['items'=>[$second],'next_cursor'=>'2'],
+            '2' => ['items'=>[],'next_cursor'=>'2'],
+        };
+        return json_encode($page,JSON_THROW_ON_ERROR);
+    };
+    $deliver = function ($job) use ($item,&$writes) {
+        $writes[] = $job['id'];
+        if ($job === $item && count($writes) === 1) { throw new ServiceReadError(503,'90'); }
+        return $job['id'];
+    };
+    $run = fn ($time) => DeliveryWorker::run($directory,$origin,$site,$discover,$deliver,$time);
+    checkReady($notify($body) === 202);
+    $result = ReadyWake::drain($path,fn () => $run(1000));
+    checkReady($cursors === [null,'1','2'] && $writes === [$item['id'],$second['id']] && ReadyWake::pending($path));
+    checkReady($result['pending'] === 1 && $result['errors'][$item['id']] === 'Posting-service returned HTTP 503.');
+    ReadyWake::drain($path,fn () => $run(1030));
+    checkReady(count($writes) === 2 && ReadyWake::pending($path));
+    ReadyWake::drain($path,fn () => $run(1090));
+    checkReady($writes === [$item['id'],$second['id'],$item['id']] && !ReadyWake::pending($path));
+    echo "One signed wake processed the next discovery page while an earlier item waited for retry.\n";
+    $attempts = 0;
+    $limited = function ($cursor) use (&$attempts) {
+        if (++$attempts === 1) { throw new ServiceReadError(429,'120'); }
+        return json_encode(['items'=>[],'next_cursor'=>$cursor]);
+    };
+    $retry = fn ($now) => DeliveryWorker::run($directory,$origin,$site,$limited,$deliver,$now);
+    checkReady($notify($body) === 202);
+    ReadyWake::drain($path,fn () => $retry(2000));
+    checkReady($notify($body) === 202);
+    ReadyWake::drain($path,fn () => $retry(2119));
+    checkReady($attempts === 1 && ReadyWake::pending($path));
+    ReadyWake::drain($path,fn () => $retry(2120));
+    checkReady($attempts === 2 && !ReadyWake::pending($path));
+    checkReady((new ServiceReadError(503,gmdate(DATE_RFC7231,2200)))->retryAt(2100) === 2200);
+    checkReady((new ServiceReadError(429,str_repeat('9',32)))->retryAt(2100) === PHP_INT_MAX);
+    echo "Repeated signed wakes honored the service retry deadline and resumed at the saved cursor.\n";
     echo "Ready authentication, disabled intake, durable retry, concurrent wake and idle discovery passed\n";
 } finally {
-    foreach (glob($directory.'/*') ?: [] as $file) { unlink($file); }
+    $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($directory,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::CHILD_FIRST);
+    foreach ($files as $file) { $file->isDir() ? rmdir($file->getPathname()) : unlink($file->getPathname()); }
     if (is_dir($directory)) { rmdir($directory); }
 }
