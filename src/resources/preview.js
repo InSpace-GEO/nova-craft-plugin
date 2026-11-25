@@ -163,7 +163,20 @@ function setupRules(form) {
   function rule(handle) {
     return model.changes[handle] ?? model.fields[handle] ?? {purpose:'unmapped', instructions:''};
   }
+  function warnBeforeLeaving(event) {
+    event.preventDefault();
+    event.returnValue = '';
+  }
+  function updateLeaveWarning() {
+    if ([...edits.values()].some(layout => layout.edited)) {
+      window.addEventListener('beforeunload', warnBeforeLeaving);
+    } else {
+      window.removeEventListener('beforeunload', warnBeforeLeaving);
+    }
+  }
   function dirty(handle, value) {
+    model.edited = true;
+    updateLeaveWarning();
     model.changes[handle] = value;
     status.textContent = 'Unsaved layout changes.';
   }
@@ -240,7 +253,7 @@ function setupRules(form) {
     active = identity;
     const previous = edits.get(identity);
     const data = new FormData(form);
-    data.set('operation', operation);
+    data.set('operation', operation === 'reload' ? 'read' : operation);
     data.set('contentType', type.value);
     if (operation === 'saveLayout') {
       for (const change of Object.values(previous.changes)) {
@@ -254,7 +267,7 @@ function setupRules(form) {
     }
     if (form.dataset.ruleAction) data.set('action', form.dataset.ruleAction);
     const saving = operation === 'saveLayout';
-    if (saving) previous.busy = true;
+    if (previous) previous.busy = true;
     save.disabled = true;
     form.querySelector('[data-rule-inputs]').disabled = true;
     reload.hidden = true;
@@ -262,15 +275,19 @@ function setupRules(form) {
     try {
       const response = await fetch(form.dataset.ruleUrl, {method:'POST', body:data, credentials:'same-origin',
         headers:{Accept:'application/json','X-Requested-With':'XMLHttpRequest'}});
-      if (!response.ok) throw new Error();
-      const result = await response.json();
-      if (result.conflict) {
+      const result = await response.json().catch(() => null);
+      if (saving && result?.conflict && (response.ok || response.status === 409)) {
         previous.conflict = true;
         if (active === identity) {
           status.textContent = 'Another editor saved a newer revision. Reload the layout before saving.';
           reload.hidden = false;
         }
         return;
+      }
+      if (!response.ok || !result) {
+        const reason = response.status >= 400 && response.status < 500 && typeof result?.error === 'string'
+          ? result.error : 'Could not load or save the layout. Retry or check your access.';
+        throw new Error(reason);
       }
       if (!Number.isInteger(result.revision) || !result.purposes || !result.fields) throw new Error();
       const next = {revision:result.revision, purposes:result.purposes, fields:result.fields, changes:Object.create(null)};
@@ -282,20 +299,22 @@ function setupRules(form) {
       }
       if (seq !== ticket && operation === 'read') return;
       edits.set(identity, next);
+      updateLeaveWarning();
       if (active !== identity) return;
       model = next;
       renderField();
       renderSeo();
       save.disabled = false;
       status.textContent = result.revision ? 'Saved layout · Revision ' + result.revision : 'New layout.';
-    } catch {
-      if (seq === ticket) {
-        status.textContent = 'Could not load or save the layout. Retry or check your access.';
+    } catch (error) {
+      if (active === identity && (seq === ticket || previous?.busy)) {
+        status.textContent = error.message || 'Could not load or save the layout. Retry or check your access.';
         reload.hidden = false;
       }
     } finally {
-      if (saving) previous.busy = false;
-      if (active === identity && (seq === ticket || saving)) {
+      if (previous) previous.busy = false;
+      if (active === identity && (seq === ticket || previous)) {
+        save.disabled = !model || Boolean(model.conflict);
         form.querySelector('[data-rule-inputs]').disabled = !model || model.conflict;
       }
     }
@@ -331,8 +350,8 @@ function setupRules(form) {
     } finally { sync.disabled = false; }
   };
   reload.onclick = () => {
-    if (model?.conflict && !confirm('Discard unsaved changes and reload the saved layout?')) return;
-    edits.delete(scope()); model = null; load();
+    if (model?.edited && !confirm('Discard unsaved changes and reload the saved layout?')) return;
+    load('reload');
   };
 }
 
