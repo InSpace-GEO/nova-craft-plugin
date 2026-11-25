@@ -1,5 +1,7 @@
 <?php
 use InSpace\NovaCraft\Connection;
+use InSpace\NovaCraft\DeliveryPlan;
+require __DIR__."/../src/DeliveryPlan.php";
 use InSpace\NovaCraft\LayoutRules;
 require __DIR__.'/../src/Connection.php';
 require __DIR__.'/../src/LayoutRules.php';
@@ -40,6 +42,16 @@ try {
     checked($sync($updated)['template_revision'] === 2);
     try { $sync($projection); throw new LogicException('Older layout overwrote a newer synchronized layout'); }
     catch (RuntimeException $e) { checked(str_contains($e->getMessage(),'newer local layout')); }
+    $field = $projection['template']['definition']['fields'][0];
+    $delivery = ['site_id'=>$credentials['site_id'],'configuration'=>['id'=>$first['template_id'],'revision'=>1,
+        'name'=>'Example service','page_type'=>'service','fields'=>[array_intersect_key($field,array_flip(['id','label','required','value_type']))],'groups'=>[]],
+        'content'=>[$field['id']=>'0']];
+    $resolve = fn ($snapshot) => DeliveryPlan::resolve($dir,$credentials['base_url'],$credentials['site_id'],$snapshot);
+    checked($resolve($delivery)['values'] === ['intro'=>'0']);
+    checked($resolve(['content'=>[]]+$delivery)['values'] === []);
+    checked($resolve(['content'=>[$field['id']=>'']]+$delivery)['values'] === ['intro'=>'']);
+    try { $resolve(['content'=>['unexpected'=>'value']]+$delivery); throw new LogicException('Unknown destination accepted'); }
+    catch (RuntimeException $e) { checked(str_contains($e->getMessage(),'unknown native')); }
     checked(count(glob("$dir/templates/*/".$first['template_id']."-*.json")) === 2);
     $state = json_decode(file_get_contents($file),true);
     $state['template']['revision']++;

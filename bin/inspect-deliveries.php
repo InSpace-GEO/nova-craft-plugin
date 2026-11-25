@@ -76,6 +76,8 @@ try {
         || !uuid($site) || !$token || preg_match('/[\r\n\x00]/', $token)) {
         throw new RuntimeException('Configure NOVA_SERVICE_URL, NOVA_SITE_ID and NOVA_SITE_TOKEN.');
     }
+    $planning = in_array('--plan', $argv, true);
+    if ($planning && !isset($directory)) { throw new RuntimeException('Use the saved site connection when resolving synchronized layouts.'); }
     $path = "$base/v1/sites/$site/deliveries";
     require_once __DIR__.'/../src/DeliveryPage.php';
     $cursor = getenv('NOVA_DISCOVERY_CURSOR');
@@ -107,6 +109,11 @@ try {
         }
         if ($record) { $record('Snapshot verified', $id); }
         $result[$id] = ['delivery_id' => $id, 'version_id' => $snapshot['content_item_version_id']];
+        if ($planning) {
+            $plan = \InSpace\NovaCraft\DeliveryPlan::resolve($directory,$base,$site,$snapshot);
+            $result[$id]['destination_fields'] = array_keys($plan['values']);
+            $result[$id]['omitted_on_create'] = $plan['omit_on_create'];
+        }
     }
     echo json_encode(['items' => array_values($result), 'next_cursor' => $page['next_cursor']], JSON_THROW_ON_ERROR) . PHP_EOL;
 } catch (Throwable $error) {
