@@ -36,7 +36,7 @@ final class DraftController extends Controller
     {
         $this->requireCpRequest();
         $this->requirePostRequest();
-        $this->requireAdmin();
+        $this->requireAdmin(false);
         try {
             $result = \InSpace\NovaCraft\Connection::handle(Craft::$app->getPath()->getStoragePath().'/nova-private',
                 Craft::$app->getConfig()->getGeneral()->securityKey, Craft::$app->getRequest()->getBodyParams());
@@ -50,7 +50,7 @@ final class DraftController extends Controller
     public function actionRule(): Response
     {
         [$entry, $handle] = $this->editableField();
-        $this->requireAdmin();
+        $this->requireAdmin(false);
         $available = $entry->getType()->hasTitleField ? ['title'=>false] : [];
         foreach ($entry->getFieldLayout()->getCustomFields() as $field) {
             if ($field instanceof PlainText) {
