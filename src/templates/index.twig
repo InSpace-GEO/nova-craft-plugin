@@ -27,7 +27,7 @@
         {{ csrfInput() }}
         {{ hiddenInput('siteId', craft.app.sites.currentSite.id) }}
         <div class="nova-controls">
-          <label>Example entry<select name="entryId" required>
+          <label class="nova-example-picker">Example entry<select name="entryId" required>
           {% for entry in examples %}<option value="{{ entry.id }}" data-url="{{ entry.url }}">{{ entry.title ?: (entry.uri ?: ('Entry ' ~ entry.id)) }}</option>{% endfor %}
           </select></label>
           <label>Destination field<select name="field">
