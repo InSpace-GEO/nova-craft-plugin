@@ -1,0 +1,76 @@
+@import url("mapping-brand.css");
+@font-face {font-family:"Space Grotesk";src:url("brand/space-grotesk.ttf") format("truetype");font-weight:300 700;font-display:swap}
+.nova-publishing-app .nova-wordmark {display:block;width:148px;height:30px;background:url("brand/inspace-wordmark.svg") left center / contain no-repeat;}
+.nova-publishing-app .nova-layout-title {margin:24px 0 12px;}
+.nova-publishing-app .nova-steps {display:flex;gap:8px;flex-wrap:wrap;margin:0 0 24px;}
+.nova-publishing-app .nova-steps button {border:1px solid var(--nova-border);background:white;color:var(--nova-ink);border-radius:999px;font:500 14px/1.4 var(--nova-font);padding:10px 16px;cursor:pointer;}
+.nova-publishing-app .nova-steps [aria-current] {border-color:var(--nova-purple);background:var(--nova-purple-wash);}
+.nova-destination {background:white;border:1px solid var(--nova-border);border-radius:12px;padding:24px;}
+.nova-destination h3 {margin:0 0 10px;}
+.nova-choices {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:14px;}
+.nova-publishing-app .nova-choice {text-align:left;background:white;border:1px solid var(--nova-border);padding:18px 20px;border-radius:12px;font:inherit;cursor:pointer;}
+.nova-publishing-app .nova-choice:not(:disabled):hover,.nova-publishing-app .nova-choice:focus-visible {background:var(--nova-purple-wash);border-color:var(--nova-purple);}
+.nova-choice strong,.nova-choice span {display:block;}
+.nova-choice strong {font-size:20px;margin-bottom:6px;}
+.nova-choice span {font-size:14px;}
+.nova-publishing-app[data-step="2"] .nova-controls label:not(:first-of-type),
+.nova-publishing-app[data-step="2"] .nova-controls button[type=submit],
+.nova-publishing-app[data-step="2"] details,
+.nova-publishing-app[data-step="2"] .nova-switch,
+.nova-publishing-app[data-step="3"] [data-next] {display:none;}
+.nova-editor {
+  --nova-ink: #0b0b0c;
+  --nova-muted: #5a5a5e;
+  --nova-line: #dededc;
+  --nova-accent: #8511d9;
+  color: var(--nova-ink);
+  background: #fff;
+  border: 1px solid var(--nova-line);
+  border-radius: 12px;
+  overflow: hidden;
+  margin: 14px 0 24px;
+  font: 15px/1.45 var(--nova-font);
+}
+.nova-editor *, .nova-editor *::before { box-sizing: border-box; }
+.nova-editor .nova-head { padding: 18px 22px; border-bottom: 1px solid var(--nova-line); background: #f5f6f3; }
+.nova-editor h2, .nova-editor h3 { margin: 0; color: var(--nova-ink); font: 650 20px/1.3 var(--nova-font); }
+.nova-editor h3 { font-size: 17px; }
+.nova-editor .nova-workspace { display:grid; grid-template-columns:minmax(250px, .8fr) minmax(330px, 1.5fr); }
+.nova-editor .nova-controls, .nova-editor .nova-preview { min-width:0; padding:22px; }
+.nova-editor .nova-controls { border-right:1px solid var(--nova-line); }
+.nova-editor label { display:block; margin:0 0 16px; color:var(--nova-ink); font:600 14px/1.45 var(--nova-font); }
+.nova-editor select, .nova-editor textarea { display:block; width:100%; min-width:0; margin:6px 0 0; padding:10px 12px; border:1px solid #9aacb8; border-radius:6px; background:#fff; color:var(--nova-ink); font:400 15px/1.5 var(--nova-font); }
+.nova-editor select { appearance:auto; min-height:44px; }
+.nova-editor textarea { min-height:116px; resize:vertical; }
+.nova-editor :focus-visible { outline:3px solid #8511d9; outline-offset:2px; }
+.nova-editor button.nova-save { padding:11px 16px; background:var(--nova-accent); color:white; border:0; border-radius:6px; cursor:pointer; font:600 14px/1.5 var(--nova-font); }
+.nova-editor button:disabled { opacity:.55; cursor:default; }
+.nova-editor .nova-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
+.nova-editor .nova-switch { display:flex; border:1px solid var(--nova-line); border-radius:6px; padding:3px; background:#f5f6f3; }
+.nova-editor .nova-switch button { border:0; border-radius:4px; padding:5px 10px; background:transparent; color:var(--nova-muted); font:600 13px/1.5 var(--nova-font); cursor:pointer; }
+.nova-editor .nova-switch button[aria-pressed=true] { background:#fff; color:var(--nova-accent); box-shadow:0 1px 3px #27374235; }
+.nova-editor iframe { display:block; width:100%; height:clamp(280px,42vh,480px); border:1px solid var(--nova-line); border-radius:6px; background:#fff; }
+.nova-editor .nova-status, .nova-editor .nova-help { margin:10px 0; color:var(--nova-muted); font:400 14px/1.5 var(--nova-font); }
+.nova-editor details { border-top:1px solid var(--nova-line); padding:12px 22px; }
+.nova-editor summary { cursor:pointer; font-weight:600; }
+.nova-editor table { width:100%; border-collapse:collapse; margin-top:10px; }
+.nova-editor th,.nova-editor td { text-align:left; border-bottom:1px solid #dde4e8; padding:7px; overflow-wrap:anywhere; }
+.nova-editor [hidden] {display:none!important}
+@media(max-width:950px) {
+  .nova-editor .nova-workspace {grid-template-columns:1fr;}
+  .nova-editor .nova-controls {border-right:0; border-bottom:1px solid var(--nova-line);}
+  .nova-editor .nova-controls,.nova-editor .nova-preview {padding:16px;}
+}
+.nova-publishing-app .nova-save {background:var(--nova-space-green)!important;color:var(--nova-ink)!important;border-radius:999px!important;}
+.nova-publishing-app .nova-editor .nova-switch button[aria-pressed=true] {color:var(--nova-purple);background:var(--nova-purple-wash);}
+.nova-publishing-app .nova-editor .nova-head {background:white;}
+@media(max-width:600px){.nova-publishing-app {padding:14px;}.nova-publishing-app .nova-brand-header {flex-wrap:wrap;gap:12px;}.nova-destination {padding:16px;}}
+
+.nova-publishing-app[data-step="2"] .nova-rules {display:none;}
+.nova-publishing-app .nova-type {display:block;max-width:360px;margin:14px 0 20px;font-weight:600;}
+.nova-type select {display:block;width:100%;margin-top:6px;}
+.nova-editor .nova-rules {margin:18px 0;padding:16px;background:var(--nova-wash);border-radius:12px;}
+.nova-editor .nova-rules details {border:0;padding:4px 0 12px;}
+.nova-editor .nova-rules details label {margin:8px 0;}
+.nova-editor .nova-rule-actions {display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
+.nova-editor .nova-controls>.nova-save {margin-top:4px;}

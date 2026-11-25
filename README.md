@@ -2,6 +2,14 @@
 
 Open NOVA in the control panel. Select a service entry and a plain-text field, enter proposed copy and create a native preview draft.
 
+## Guided layout editor
+
+The editor follows the WordPress plugin’s static-layout workflow. Choose the NOVA content type and native destination, choose an example, then configure its content rules. Select a field from the list or click a uniquely identified field on the page. Original and Proposed compare test copy in the preview.
+
+Save a field purpose and optional instructions on this site. Each changed rule creates a revision for the selected content type and native example. “Unmapped” removes the selected field’s rule. Saving a rule, creating a review draft, and publishing through the CMS are separate operations. Local rules are available when reopening the same design. Synchronizing revisions to posting-service is pending.
+
+Run `docker compose exec -T web php /extension/tests/layout-rules.php` to verify revision, field, content type and locale isolation.
+
 ## Local development site
 
 Docker Compose binds the site to loopback port 18751. The source tree is mounted read-only inside the web container. CMS files and content persist in Docker volumes. The admin is at http://localhost:18751/admin/nova.

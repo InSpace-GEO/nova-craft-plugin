@@ -8,10 +8,11 @@ use craft\fields\PlainText;
 use craft\web\Controller;
 use yii\web\BadRequestHttpException;
 use yii\web\Response;
+use InSpace\NovaCraft\LayoutRules;
 
 final class DraftController extends Controller
 {
-    public function actionCreate(): Response
+    private function editableField(): array
     {
         $this->requireCpRequest();
         $this->requirePostRequest();
@@ -24,11 +25,30 @@ final class DraftController extends Controller
             throw new BadRequestHttpException('Choose an editable entry.');
         }
         $handle = $request->getRequiredBodyParam('field');
-        $value = $request->getRequiredBodyParam('value');
         $field = $entry->getFieldLayout()->getFieldByHandle($handle);
-        if (!$field instanceof PlainText || !is_string($value)) {
+        if (!$field instanceof PlainText) {
             throw new BadRequestHttpException('Choose a plain-text field on this entry.');
         }
+        return [$entry, $handle, $user];
+    }
+
+    public function actionRule(): Response
+    {
+        [$entry, $handle] = $this->editableField();
+        $this->requireAdmin();
+        try {
+            return $this->asJson(LayoutRules::handle(Craft::$app->getPath()->getStoragePath() . '/nova-layouts',
+                [$entry->siteId, $entry->sectionId, $entry->typeId, $entry->id], $handle, Craft::$app->getRequest()->getBodyParams()));
+        } catch (\InvalidArgumentException $error) {
+            throw new BadRequestHttpException($error->getMessage());
+        }
+    }
+
+    public function actionCreate(): Response
+    {
+        [$entry, $handle, $user] = $this->editableField();
+        $value = Craft::$app->getRequest()->getRequiredBodyParam('value');
+        if (!is_string($value)) { throw new BadRequestHttpException('Enter plain text.'); }
         $draft = Craft::$app->getDrafts()->createDraft($entry, $user->id, 'NOVA field preview', null, [
             'fieldValues' => [$handle => $value],
         ]);

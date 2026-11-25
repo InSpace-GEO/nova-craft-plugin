@@ -10,6 +10,7 @@ class PreviewAsset extends AssetBundle
     {
         $this->sourcePath = __DIR__ . '/resources';
         $this->js = ['preview.js'];
+        $this->css = ['editor.css'];
         parent::init();
     }
 }

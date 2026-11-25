@@ -2,41 +2,63 @@
 {% set title = "NOVA field mapping" %}
 {% do view.registerAssetBundle('InSpace\\NovaCraft\\PreviewAsset') %}
 {% block content %}
-  {% for section in craft.app.entries.allSections %}
-    <h2>{{ section.name }}</h2>
-    {% for entryType in section.entryTypes %}
-      <h3>{{ entryType.name }}</h3>
-      <table class="data fullwidth">
-        <thead><tr><th>Field</th><th>Handle</th><th>Field type</th></tr></thead>
-        <tbody>
-          {% for field in entryType.fieldLayout.customFields %}
-            <tr><td>{{ field.name }}</td><td><code>{{ field.handle }}</code></td><td>{{ field.displayName() }}</td></tr>
-          {% else %}
-            <tr><td colspan="3">No custom fields on this entry type.</td></tr>
-          {% endfor %}
-        </tbody>
-      </table>
-      {% set plainFields = entryType.fieldLayout.customFields|filter(f => className(f) == 'craft\\fields\\PlainText') %}
-      {% if plainFields|length %}
-        <form method="post" data-nova-preview>
-          {{ csrfInput() }}{{ actionInput('nova/draft/create') }}
-          {{ hiddenInput('siteId', craft.app.sites.currentSite.id) }}
-          <label>Example entry <select name="entryId" required>
-            {% for entry in craft.entries.sectionId(section.id).typeId(entryType.id).limit(100).all() %}
-              <option value="{{ entry.id }}" data-url="{{ entry.url }}">{{ entry.title }}</option>
-            {% endfor %}
+<div class="nova-publishing-app" data-nova-wizard>
+  <header class="nova-brand-header"><span class="nova-wordmark" role="img" aria-label="InSpace"></span><div class="nova-brand-product"><span class="nova-brand-title">NOVA Publishing</span><span class="nova-brand-caption">Craft CMS</span></div></header>
+  <h2 class="nova-layout-title">Layout setup</h2>
+  <nav class="nova-steps" aria-label="Layout setup steps" hidden>
+    <button type="button" data-step="1">1. Destination &amp; approach</button>
+    <button type="button" data-step="2">2. Choose a design</button>
+    <button type="button" data-step="3">3. Content rules</button>
+  </nav>
+  <section data-destination hidden class="nova-destination">
+    <h3>Destination &amp; approach</h3><p>Choose where the content belongs. A static template uses the fields of an existing page or entry.</p>
+    <label class="nova-type">NOVA content type<select data-type><option value="service">Service</option><option value="informative">Informative</option><option value="category">Category</option></select></label>
+    <div class="nova-choices"></div>
+  </section>
+{% for section in craft.app.entries.allSections %}
+  {% for entryType in section.entryTypes %}
+    {% set fields = entryType.fieldLayout.customFields %}
+    {% set editable = fields|filter(f => className(f) == 'craft\\fields\\PlainText') %}
+    {% set examples = craft.entries.sectionId(section.id).typeId(entryType.id).limit(100).all() %}
+    <section class="nova-editor">
+      <header class="nova-head"><h2>{{ section.name }} · {{ entryType.name }}</h2></header>
+      {% if editable|length and examples|length %}
+      <form method="post" data-nova-preview class="nova-workspace" data-rule-url="{{ cpUrl('nova') }}" data-rule-action="nova/draft/rule">
+        {{ csrfInput() }}{{ actionInput('nova/draft/create') }}
+        {{ hiddenInput('siteId', craft.app.sites.currentSite.id) }}
+        <div class="nova-controls">
+          <label>Example entry<select name="entryId" required>
+          {% for entry in examples %}<option value="{{ entry.id }}" data-url="{{ entry.url }}">{{ entry.title ?: (entry.uri ?: ('Entry ' ~ entry.id)) }}</option>{% endfor %}
           </select></label>
-          <label>Destination field <select name="field">
-            {% for field in plainFields %}<option value="{{ field.handle }}">{{ field.name }}</option>{% endfor %}
+          <label>Destination field<select name="field">
+          {% for field in editable %}<option value="{{ field.handle }}">{{ field.name }}</option>{% endfor %}
           </select></label>
-          <label>Proposed copy <textarea class="text fullwidth" name="value" required></textarea></label>
-          <p role="status"></p>
-          <iframe title="Example page with selected field" sandbox="allow-same-origin" style="width:100%;height:220px"></iframe>
-          <button class="btn submit" type="submit">Create preview draft</button>
-        </form>
-      {% endif %}
-    {% endfor %}
-  {% else %}
-    <p>Create a section and entry type to inspect its fields.</p>
+          <div class="nova-rules">
+          <label>Field purpose<select name="purpose"><option value="content">Article content</option><option value="unmapped">Unmapped</option><option value="h1">Page heading</option><option value="title">SEO title</option><option value="meta_description">Meta description</option></select></label>
+          <details><summary>Optional content instructions</summary><label>Instructions<textarea name="instructions" maxlength="1000" placeholder="Describe what belongs in this field."></textarea></label></details>
+          <div class="nova-rule-actions"><button type="button" class="nova-button nova-button-primary" data-save-rule>Save content rule</button><button type="button" class="nova-button-text" data-reload-rule hidden>Reload saved rule</button></div>
+          <p class="nova-help" data-rule-status role="status"></p>
+          <details data-saved-fields hidden><summary>Saved field rules</summary><div class="nova-rule-actions"></div></details>
+        </div><label>Test copy<textarea name="value" placeholder="Write the replacement text…" required></textarea></label>
+          <button class="nova-save" type="submit">Create preview draft</button>
+        </div>
+        <div class="nova-preview">
+  <div class="nova-toolbar"><h3>Page preview</h3>
+    <div class="nova-switch" role="group" aria-label="Preview version">
+      <button type="button" data-version="original" aria-pressed="false">Original</button>
+      <button type="button" data-version="proposed" aria-pressed="true">Proposed</button>
+    </div>
+  </div>
+  <iframe title="Selected page preview" sandbox="allow-same-origin"></iframe>
+  <p class="nova-status" role="status"></p>
+</div>
+      </form>
+      {% else %}<p class="nova-controls">This entry type needs an example entry and a plain-text field for draft review.</p>{% endif %}
+      <details><summary>Field inventory ({{ fields|length }})</summary><table><thead><tr><th>Field</th><th>Handle</th><th>Type</th></tr></thead><tbody>
+        {% for field in fields %}<tr><td>{{ field.name }}</td><td><code>{{ field.handle }}</code></td><td>{{ field.displayName() }}</td></tr>{% endfor %}
+      </tbody></table></details>
+    </section>
   {% endfor %}
+{% else %}<p>Create a section and entry type to inspect its fields.</p>{% endfor %}
+</div>
 {% endblock %}
