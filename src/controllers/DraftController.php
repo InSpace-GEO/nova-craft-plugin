@@ -59,10 +59,20 @@ final class DraftController extends Controller
             }
         }
         try {
+            $input = Craft::$app->getRequest()->getBodyParams();
+            if (($input['operation'] ?? '') === 'sync') {
+                $scope = [$entry->siteId, $entry->sectionId, $entry->typeId, $entry->id];
+                $projection = LayoutRules::handle(Craft::$app->getPath()->getStoragePath().'/nova-layouts', $scope, $handle,
+                    ['operation'=>'project','name'=>$entry->title,'contentType'=>$input['contentType'] ?? null], $available);
+                if ((string)$projection['revision'] !== ($input['revision'] ?? null)) { throw new \RuntimeException('Reload the newer saved layout.'); }
+                return $this->asJson(\InSpace\NovaCraft\Connection::syncLayout(Craft::$app->getPath()->getStoragePath().'/nova-private',
+                    Craft::$app->getConfig()->getGeneral()->securityKey, $scope, $projection));
+            }
             return $this->asJson(LayoutRules::handle(Craft::$app->getPath()->getStoragePath() . '/nova-layouts',
                 [$entry->siteId, $entry->sectionId, $entry->typeId, $entry->id], $handle, Craft::$app->getRequest()->getBodyParams(), $available));
-        } catch (\InvalidArgumentException $error) {
-            throw new BadRequestHttpException($error->getMessage());
+        } catch (\InvalidArgumentException|\RuntimeException $error) {
+            Craft::$app->getResponse()->setStatusCode(422);
+            return $this->asJson(['error'=>$error->getMessage()]);
         }
     }
 }

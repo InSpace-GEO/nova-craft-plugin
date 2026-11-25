@@ -306,6 +306,30 @@ function setupRules(form) {
   entry.addEventListener('change', () => { model = null; load(); });
   form.addEventListener('nova-rules-open', () => load());
   save.onclick = () => load('saveLayout');
+  const sync = form.querySelector('[data-sync-layout]');
+  sync.onclick = async () => {
+    if (!model?.revision || model.conflict || model.busy || Object.keys(model.changes).length) {
+      status.textContent = 'Save this layout before synchronizing it.';
+      return;
+    }
+    const identity = scope();
+    const data = new FormData(form);
+    data.set('operation','sync');
+    data.set('revision',String(model.revision));
+    data.set('contentType',type.value);
+    if (form.dataset.ruleAction) data.set('action',form.dataset.ruleAction);
+    sync.disabled = true;
+    status.textContent = 'Synchronizing the saved layout…';
+    try {
+      const response = await fetch(form.dataset.ruleUrl,{method:'POST',body:data,credentials:'same-origin',
+        headers:{Accept:'application/json','X-Requested-With':'XMLHttpRequest'}});
+      const result = await response.json();
+      if (!response.ok || !result.template_id) throw Error(result.error || 'Could not synchronize the layout.');
+      if (scope() === identity) status.textContent = 'Synchronized layout revision ' + result.layout_revision + ' · Template revision ' + result.template_revision;
+    } catch (error) {
+      if (scope() === identity) status.textContent = error.message;
+    } finally { sync.disabled = false; }
+  };
   reload.onclick = () => {
     if (model?.conflict && !confirm('Discard unsaved changes and reload the saved layout?')) return;
     edits.delete(scope()); model = null; load();

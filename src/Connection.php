@@ -15,6 +15,11 @@ final class Connection
         return self::transact($directory, $key, $input);
     }
 
+    public static function syncLayout(string $directory, string $key, array $scope, array $projection): array
+    {
+        return self::transact($directory, $key, ['operation'=>'syncLayout','scope'=>$scope,'projection'=>$projection]);
+    }
+
     public static function inspection(string $directory, string $key, array $input): array
     {
         if (PHP_SAPI !== 'cli' || !in_array($input['operation'] ?? '', ['cliLog','cliCredentials'], true)) {
@@ -45,6 +50,10 @@ final class Connection
                 $state = json_decode($plain, true, flags: JSON_THROW_ON_ERROR);
             }
             $op = $input['operation'] ?? 'read';
+            if ($op === 'syncLayout') {
+                if (!$state['token']) { throw new RuntimeException('Save your NOVA connection before synchronizing.'); }
+                return TemplateSync::run($directory, $state, $input['scope'], $input['projection']);
+            }
             if ($op === 'cliCredentials' && PHP_SAPI === 'cli') {
                 return ['base_url'=>$state['base_url'], 'site_id'=>$state['site_id'], 'token'=>$state['token']];
             }

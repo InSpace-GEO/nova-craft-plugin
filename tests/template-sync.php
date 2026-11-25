@@ -1,0 +1,57 @@
+<?php
+use InSpace\NovaCraft\Connection;
+use InSpace\NovaCraft\LayoutRules;
+require __DIR__.'/../src/Connection.php';
+require __DIR__.'/../src/LayoutRules.php';
+require __DIR__.'/../src/TemplateSync.php';
+
+$dir = sys_get_temp_dir().'/nova-sync-'.bin2hex(random_bytes(10));
+mkdir($dir, 0700);
+$file = "$dir/service.json";
+$other = '00000000-0000-4000-8000-000000000003';
+$route = ['page_type'=>'service','path_prefix'=>'/existing/','template_id'=>$other];
+file_put_contents($file,json_encode(['settings'=>['revision'=>3,'defaults'=>['informative'=>$other],'routes'=>[$route]],'template'=>null]));
+$listener = stream_socket_server('tcp://127.0.0.1:0');
+$address = stream_socket_get_name($listener,false);
+fclose($listener);
+$server = proc_open([PHP_BINARY,'-S',$address,__DIR__.'/template-service.php'],[1=>['file',"$dir/http.log",'a'],2=>['file',"$dir/http.log",'a']],$pipes,null,['NOVA_TEST_TEMPLATE_STATE'=>$file]);
+function checked(bool $condition): void { if (!$condition) { throw new RuntimeException('Template synchronization regression'); } }
+try {
+    for ($i=0;$i<100;$i++) {
+        $socket = @stream_socket_client('tcp://'.$address,$errno,$message,0.1);
+        if ($socket) { fclose($socket); break; }
+        usleep(20000);
+    }
+    $scope = ['demo','service'];
+    $key = random_bytes(32);
+    $credentials = ['operation'=>'save','base_url'=>'http://'.$address,'site_id'=>'00000000-0000-4000-8000-000000000001','token'=>'fixture'];
+    Connection::handle($dir,$key,$credentials);
+    $rules = ['contentType'=>'service','operation'=>'save','revision'=>'0','purpose'=>'intro'];
+    LayoutRules::handle("$dir/layouts",$scope,'intro',$rules);
+    $project = ['operation'=>'project','name'=>'Example service'] + $rules;
+    $projection = LayoutRules::handle("$dir/layouts",$scope,'intro',$project);
+    $sync = fn ($value) => Connection::syncLayout($dir,$key,$scope,$value);
+    $first = $sync($projection);
+    checked($first['template_revision'] === 1 && $first === $sync($projection));
+    $state = json_decode(file_get_contents($file),true);
+    checked($state['settings'] === ['defaults'=>['informative'=>$other,'service'=>$first['template_id']],'routes'=>[$route],'revision'=>4]);
+    LayoutRules::handle("$dir/layouts",$scope,'intro',['revision'=>'1','instructions'=>'Use the local service name.']+$rules);
+    $updated = LayoutRules::handle("$dir/layouts",$scope,'intro',$project);
+    checked($sync($updated)['template_revision'] === 2);
+    try { $sync($projection); throw new LogicException('Older layout overwrote a newer synchronized layout'); }
+    catch (RuntimeException $e) { checked(str_contains($e->getMessage(),'newer local layout')); }
+    checked(count(glob("$dir/templates/*/".$first['template_id']."-*.json")) === 2);
+    $state = json_decode(file_get_contents($file),true);
+    $state['template']['revision']++;
+    file_put_contents($file,json_encode($state));
+    try { $sync($updated); throw new LogicException('An outside edit was accepted'); }
+    catch (RuntimeException $e) { checked(str_contains($e->getMessage(),'remote template changed')); }
+    echo "Template creation, default routing, repeat sync, updates, frozen revisions and conflict checks passed\n";
+} finally {
+    proc_terminate($server);
+    proc_close($server);
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::CHILD_FIRST) as $item) {
+        $item->isDir() ? rmdir($item->getPathname()) : unlink($item->getPathname());
+    }
+    rmdir($dir);
+}
