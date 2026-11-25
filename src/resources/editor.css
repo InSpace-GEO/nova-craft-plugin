@@ -45,7 +45,11 @@
 .nova-editor button.nova-save { padding:11px 16px; background:var(--nova-accent); color:white; border:0; border-radius:6px; cursor:pointer; font:600 14px/1.5 var(--nova-font); }
 .nova-editor button:disabled { opacity:.55; cursor:default; }
 .nova-editor .nova-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
-.nova-editor iframe { display:block; width:100%; height:clamp(280px,42vh,480px); border:1px solid var(--nova-line); border-radius:6px; background:#fff; }
+.nova-preview-sizes { display:flex; flex-wrap:wrap; gap:4px; }
+.nova-editor .nova-preview-sizes button { background:white; color:var(--nova-ink); padding:6px 10px; border:1px solid var(--nova-line); border-radius:6px; cursor:pointer; font:inherit; }
+.nova-editor .nova-preview-sizes button[aria-pressed="true"] { border-color:#8511d9; background:#f3e9fa; }
+.nova-editor .nova-viewport { position:relative; width:100%; overflow:hidden; }
+.nova-editor .nova-viewport iframe { position:absolute; top:0; display:block; max-width:none; box-sizing:border-box; transform-origin:top left; border:0; outline:1px solid var(--nova-line); outline-offset:-1px; border-radius:6px; background:white; }
 .nova-editor .nova-status, .nova-editor .nova-help { margin:10px 0; color:var(--nova-muted); font:400 14px/1.5 var(--nova-font); }
 .nova-editor details { border-top:1px solid var(--nova-line); padding:12px 22px; }
 .nova-editor summary { cursor:pointer; font-weight:600; }

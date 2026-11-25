@@ -362,6 +362,28 @@ function setup(form) {
   const entry = form.querySelector('[name="entryId"], [name="entry"], [name="page_id"]');
   const field = form.elements.field;
   const frame = form.querySelector('iframe');
+  const viewport = frame.parentElement;
+  const sizes = [...form.querySelectorAll('[data-preview-size]')];
+  let mobile = false;
+  function resizePreview() {
+    const width = mobile ? 390 : 1440;
+    const height = mobile ? 760 : 900;
+    const available = viewport.clientWidth;
+    const scale = Math.min(1, available / width);
+    frame.style.width = width + 'px';
+    frame.style.height = height + 'px';
+    frame.style.left = (available - width * scale) / 2 + 'px';
+    frame.style.transform = 'scale(' + scale + ')';
+    viewport.style.height = (frame.hidden ? 0 : Math.ceil(height * scale)) + 'px';
+  }
+  for (const button of sizes) button.addEventListener('click', () => {
+    mobile = button.dataset.previewSize === 'mobile';
+    sizes.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+    resizePreview();
+    selectTarget();
+  });
+  new ResizeObserver(resizePreview).observe(viewport);
+
   const status = form.querySelector('.nova-status');
   let restore = () => {};
   let loading = false;
@@ -446,6 +468,7 @@ function setup(form) {
     if (!url || new URL(url, location.href).origin !== location.origin) {
       frame.removeAttribute('src');
       frame.hidden = true;
+      resizePreview();
       status.textContent = 'This entry has no same-origin preview URL.';
       return;
     }
@@ -458,7 +481,21 @@ function setup(form) {
   entry.addEventListener('change', () => { values = {}; }, true);
   entry.addEventListener('change', load);
   field.addEventListener('change', selectTarget);
-  frame.addEventListener('load', () => { if (!frame.hidden) { loading = false; selectTarget(); } });
+  frame.addEventListener('load', () => {
+    resizePreview();
+    if (frame.hidden) return;
+    loading = false;
+    const doc = frame.contentDocument;
+    if (doc) {
+      // Keep selection events bubbling to the field picker while suppressing default navigation anywhere in the frame.
+      doc.addEventListener('click', event => {
+        if (event.target.closest?.('a[href],area[href]')) event.preventDefault();
+      }, true);
+      doc.addEventListener('auxclick', event => event.preventDefault(), true);
+      doc.addEventListener('submit', event => event.preventDefault(), true);
+    }
+    selectTarget();
+  });
   load();
 }
   const shells = new WeakSet();

@@ -70,8 +70,12 @@
         </div>
         <div class="nova-preview">
   <div class="nova-toolbar"><h3>Page preview</h3>
+    <div class="nova-preview-sizes" role="group" aria-label="Preview viewport">
+      <button type="button" data-preview-size="desktop" aria-pressed="true">Desktop · 1440 px</button>
+      <button type="button" data-preview-size="mobile" aria-pressed="false">Mobile · 390 px</button>
+    </div>
   </div>
-  <iframe title="Selected page preview" sandbox="allow-same-origin"></iframe>
+  <div class="nova-viewport"><iframe title="Selected page preview" sandbox="allow-same-origin"></iframe></div>
   <p class="nova-status" role="status"></p>
 </div>
       </form>
