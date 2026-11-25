@@ -52,6 +52,23 @@ try {
     $base = rtrim((string)getenv('NOVA_SERVICE_URL'), '/');
     $site = getenv('NOVA_SITE_ID');
     $token = getenv('NOVA_SITE_TOKEN');
+    $record = null;
+    if (!$base && !$site && !$token) {
+        $root = realpath((string)(getenv('NOVA_CMS_ROOT') ?: getcwd()));
+        if (!$root || !is_file($root.'/bootstrap.php')) {
+            throw new RuntimeException('Run from the CMS root to use the saved NOVA connection.');
+        }
+        require $root.'/bootstrap.php';
+        require CRAFT_VENDOR_PATH.'/craftcms/cms/bootstrap/console.php';
+        $directory = Craft::$app->getPath()->getStoragePath().'/nova-private';
+        $key = Craft::$app->getConfig()->getGeneral()->securityKey;
+        $credentials = \InSpace\NovaCraft\Connection::inspection($directory, $key, ['operation'=>'cliCredentials']);
+        ['base_url'=>$base,'site_id'=>$site,'token'=>$token] = $credentials;
+        $record = static function (string $message, string $id = '') use ($directory, $key, $base, $site): void {
+            \InSpace\NovaCraft\Connection::inspection($directory, $key, ['operation'=>'cliLog', 'site_id'=>$site,
+                'base_url'=>$base, 'id'=>$id, 'message'=>$message]);
+        };
+    }
     $parts = parse_url($base);
     $local = in_array($parts['host'] ?? '', ['localhost', '127.0.0.1'], true);
     if (!is_array($parts) || empty($parts['host']) || !in_array($parts['scheme'] ?? '', $local ? ['http', 'https'] : ['https'], true)
@@ -85,10 +102,14 @@ try {
         if (($snapshot['site_id'] ?? null) !== $site) {
             throw new RuntimeException('Snapshot belongs to another site.');
         }
+        if ($record) { $record('Snapshot verified', $id); }
         $result[$id] = ['delivery_id' => $id, 'version_id' => $snapshot['content_item_version_id']];
     }
     echo json_encode(['items' => array_values($result), 'next_cursor' => $page['next_cursor']], JSON_THROW_ON_ERROR) . PHP_EOL;
 } catch (Throwable $error) {
+    if (isset($record) && $record && !empty($token)) {
+        try { $record('Delivery inspection failed', isset($id) && uuid($id) ? $id : ''); } catch (Throwable) {}
+    }
     fwrite(STDERR, $error->getMessage() . PHP_EOL);
     exit(1);
 }

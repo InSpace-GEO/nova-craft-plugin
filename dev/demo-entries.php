@@ -1,0 +1,119 @@
+<?php
+
+use craft\elements\Entry;
+use craft\elements\Category;
+use craft\fieldlayoutelements\CustomField;
+use craft\fieldlayoutelements\TitleField;
+use craft\fields\PlainText;
+use craft\models\EntryType;
+use craft\models\CategoryGroup;
+use craft\models\CategoryGroup_SiteSettings;
+use craft\models\FieldLayoutTab;
+use craft\models\Section;
+use craft\models\Section_SiteSettings;
+
+require '/app/bootstrap.php';
+require CRAFT_VENDOR_PATH . '/craftcms/cms/bootstrap/console.php';
+$sites = Craft::$app->getSites();
+$site = $sites->getPrimarySite();
+if (rtrim($site->getBaseUrl(), '/') !== 'http://localhost:18751') {
+    throw new RuntimeException('This fixture requires the local preview site.');
+}
+$entries = Craft::$app->getEntries();
+$fields = Craft::$app->getFields();
+$fixtures = json_decode(file_get_contents(__DIR__ . '/nova-demo/entries.json'), true, flags: JSON_THROW_ON_ERROR);
+foreach ($fixtures as $fixture) {
+    $type = $entries->getEntryTypeByHandle($fixture['type']);
+    $type ??= new EntryType(['name' => $fixture['title'], 'handle' => $fixture['type']]);
+    $newHeadings = !$type->id || !$type->getFieldLayout()->getFieldByHandle('bodyHeading');
+    if ($newHeadings || !$type->getFieldLayout()->getFirstElementByType(TitleField::class)) {
+        $layout = $type->getFieldLayout();
+        $tabs = $layout->getTabs();
+        $tab = $tabs[0] ?? new FieldLayoutTab(['name' => 'Content']);
+        $tab->setLayout($layout);
+        $elements = $tab->getElements();
+        if (!$layout->getFirstElementByType(TitleField::class)) { array_unshift($elements, new TitleField()); }
+        foreach (['bodyHeading'=>'Sectiekop', 'asideHeading'=>'Kop bij advies', 'serviceCopy' => 'Introductie', 'demoBody' => 'Hoofdtekst', 'editorNote' => 'Advies', 'seoTitle' => 'SEO title', 'metaDescription' => 'Meta description'] as $handle => $name) {
+            if ($layout->getFieldByHandle($handle)) { continue; }
+            $field = $fields->getFieldByHandle($handle) ?? new PlainText(['handle' => $handle, 'name' => $name]);
+            if (!$field->id && !$fields->saveField($field)) {
+                throw new RuntimeException(json_encode($field->getErrors()));
+            }
+            $elements[] = new CustomField($field);
+        }
+        $tab->setElements($elements);
+        $layout->setTabs($tabs ?: [$tab]);
+        if (!$entries->saveEntryType($type)) {
+            throw new RuntimeException(json_encode($type->getErrors()));
+        }
+    }
+    $section = $entries->getSectionByHandle($fixture['slug']);
+    if (!$section) {
+        $section = new Section(['name' => $fixture['title'], 'handle' => $fixture['slug'], 'type' => Section::TYPE_CHANNEL]);
+        $section->setEntryTypes([$type]);
+        $section->setSiteSettings([new Section_SiteSettings([
+            'siteId' => $site->id, 'hasUrls' => true, 'uriFormat' => $fixture['slug'] . '/{slug}',
+            'template' => 'nova-demo/' . $fixture['slug'], 'enabledByDefault' => true,
+        ])]);
+        if (!$entries->saveSection($section)) {
+            throw new RuntimeException(json_encode($section->getErrors()));
+        }
+    }
+    foreach ($fixture['entries'] as $row) {
+        $existing = Entry::find()->sectionId($section->id)->slug($row['slug'])->status(null)->one();
+        if ($existing && trim($existing->title ?? '') === '') {
+            $existing->title = $row['values'][0];
+            if (!Craft::$app->getElements()->saveElement($existing)) {
+                throw new RuntimeException(json_encode($existing->getErrors()));
+            }
+        }
+        if ($existing) {
+            if ($newHeadings) {
+                foreach ($fixture['headings'] as $handle => $value) {
+                    $existing->setFieldValue($handle, $value);
+                }
+                if (!Craft::$app->getElements()->saveElement($existing)) { throw new RuntimeException(json_encode($existing->getErrors())); }
+            }
+            continue;
+        }
+        [$title, $intro, $body, $note] = $row['values'];
+        $entry = new Entry(['sectionId' => $section->id, 'typeId' => $type->id, 'siteId' => $site->id, 'title' => $title, 'slug' => $row['slug']]);
+        $entry->setFieldValues(['serviceCopy' => $intro, 'demoBody' => $body, 'editorNote' => $note, 'seoTitle' => $title, 'metaDescription' => $intro] + $fixture['headings']);
+        if (!Craft::$app->getElements()->saveElement($entry)) {
+            throw new RuntimeException(json_encode($entry->getErrors()));
+        }
+    }
+}
+
+$categories = Craft::$app->getCategories();
+$group = $categories->getGroupByHandle('demoThemas');
+if (!$group) {
+    $group = new CategoryGroup(['name' => 'Ontwerpthema’s', 'handle' => 'demoThemas', 'maxLevels' => 1]);
+    $group->setSiteSettings([new CategoryGroup_SiteSettings([
+        'siteId' => $site->id, 'hasUrls' => true, 'uriFormat' => 'themas/{slug}', 'template' => 'nova-demo/thema',
+    ])]);
+    $related = $fields->getFieldByHandle('demoArtikelen') ?? new \craft\fields\Entries(['name' => 'Artikelen', 'handle' => 'demoArtikelen']);
+    if (!$related->id && !$fields->saveField($related)) {
+        throw new RuntimeException(json_encode($related->getErrors()));
+    }
+    $layout = $group->getFieldLayout();
+    $tab = new FieldLayoutTab(['name' => 'Inhoud']);
+    $tab->setLayout($layout);
+    $tab->setElements([new TitleField(), new CustomField($related)]);
+    $layout->setTabs([$tab]);
+    $group->setFieldLayout($layout);
+    if (!$categories->saveGroup($group)) {
+        throw new RuntimeException(json_encode($group->getErrors()));
+    }
+}
+foreach ([
+    ['lichtregeling', 'Lichtregeling', ['zonadvies/screens', 'zonadvies/rolluiken', 'materiaalnotities/zonlicht']],
+    ['houtafwerking', 'Houtafwerking', ['atelierprojecten/keuken-aan-de-tuin', 'atelierprojecten/leeshoek', 'materiaalnotities/geolied-eiken']],
+] as [$slug, $title, $uris]) {
+    if (Category::find()->groupId($group->id)->slug($slug)->status(null)->exists()) { continue; }
+    $category = new Category(['groupId' => $group->id, 'siteId' => $site->id, 'slug' => $slug, 'title' => $title]);
+    $category->setFieldValue('demoArtikelen', Entry::find()->siteId($site->id)->uri($uris)->ids());
+    if (!Craft::$app->getElements()->saveElement($category)) {
+        throw new RuntimeException(json_encode($category->getErrors()));
+    }
+}

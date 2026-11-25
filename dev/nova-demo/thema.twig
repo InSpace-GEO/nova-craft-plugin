@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{ category.title }} | Ontwerpthema’s</title>
+<style>body{background:#f4efe7;color:#382d27;font:18px/1.5 system-ui}main{max-width:750px;margin:8vh auto;padding:24px}h1{font:48px Georgia}li{background:white;margin:12px 0;padding:20px;list-style:none}ul{padding:0}a{color:#413c34}p{margin-bottom:0}</style></head>
+<body><main><small>Ontwerpthema’s</small><h1>{{ category.title }}</h1><ul>
+{% for article in category.demoArtikelen.all() %}
+<li><a href="{{ article.url }}">{{ article.title }}</a><p>{{ article.serviceCopy }}</p></li>
+{% endfor %}
+</ul></main></body></html>

@@ -4,6 +4,8 @@
   "type": "craft-plugin",
   "require": {
     "php": "^8.3",
+    "ext-sodium": "*",
+    "ext-curl": "*",
     "craftcms/cms": "^5.3"
   },
   "autoload": {

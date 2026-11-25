@@ -34,7 +34,11 @@ try {
     catch (InvalidArgumentException $expected) {}
     $reloaded = LayoutRules::handle($dir, $scope, 'body', ['contentType' => 'category'] + $read, $available);
     check($reloaded === $result, 'A rejected batch must preserve every saved field.');
-    echo "12 layout revision checks passed\n";
+    $omitted = LayoutRules::handle($dir, $scope, 'body', ['changes' => '{"body":{"purpose":"omit"}}', 'revision'=>'1'] + $batch, $available);
+    check($omitted['omittedFields'] === ['body'] && !in_array('body', $omitted['mappedFields'], true), 'Omission must be distinct from mapping.');
+    check(LayoutRules::handle($dir, $scope, 'body', ['contentType'=>'category'] + $read, $available)['rule']['purpose'] === 'omit', 'Omission must survive reload.');
+    check(!isset(LayoutRules::handle($dir, $scope, 'required', $read, ['required'=>false])['purposes']['required']['omit']), 'Required fields cannot be omitted.');
+    echo "15 layout revision checks passed\n";
 } finally {
     foreach (glob($dir . '/*') as $scopeDirectory) {
         foreach (glob($scopeDirectory . '/*') as $file) { unlink($file); }

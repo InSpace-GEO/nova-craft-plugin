@@ -1,0 +1,122 @@
+<?php
+
+namespace InSpace\NovaCraft;
+
+use InvalidArgumentException;
+use RuntimeException;
+
+final class Connection
+{
+    public static function handle(string $directory, string $key, array $input): array
+    {
+        if (!in_array($input['operation'] ?? 'read', ['read','save','refresh'], true)) {
+            throw new InvalidArgumentException('Unknown connection operation.');
+        }
+        return self::transact($directory, $key, $input);
+    }
+
+    public static function inspection(string $directory, string $key, array $input): array
+    {
+        if (PHP_SAPI !== 'cli' || !in_array($input['operation'] ?? '', ['cliLog','cliCredentials'], true)) {
+            throw new RuntimeException('Delivery inspection requires the CLI.');
+        }
+        return self::transact($directory, $key, $input);
+    }
+
+    private static function transact(string $directory, string $key, array $input): array
+    {
+        if ($key === '') { throw new RuntimeException('Site encryption key is missing.'); }
+        if (!is_dir($directory) && !mkdir($directory, 0700, true) && !is_dir($directory)) {
+            throw new RuntimeException('Connection storage is unavailable.');
+        }
+        $lock = fopen("$directory/lock", 'c');
+        if (!$lock || !flock($lock, LOCK_EX)) { throw new RuntimeException('Connection is busy.'); }
+        try {
+            $file = "$directory/connection.bin";
+            $key = hash_hkdf('sha256', $key, SODIUM_CRYPTO_SECRETBOX_KEYBYTES, 'NOVA posting connection');
+            $state = ['base_url'=>'', 'site_id'=>'', 'token'=>'', 'webhook_secret'=>'', 'events'=>[]];
+            if (is_file($file)) {
+                $bytes = file_get_contents($file);
+                if (strlen($bytes) < SODIUM_CRYPTO_SECRETBOX_NONCEBYTES + SODIUM_CRYPTO_SECRETBOX_MACBYTES) {
+                    throw new RuntimeException('Cannot read the saved connection.');
+                }
+                $plain = sodium_crypto_secretbox_open(substr($bytes, 24), substr($bytes, 0, 24), $key);
+                if ($plain === false) { throw new RuntimeException('Cannot decrypt the saved connection.'); }
+                $state = json_decode($plain, true, flags: JSON_THROW_ON_ERROR);
+            }
+            $op = $input['operation'] ?? 'read';
+            if ($op === 'cliCredentials' && PHP_SAPI === 'cli') {
+                return ['base_url'=>$state['base_url'], 'site_id'=>$state['site_id'], 'token'=>$state['token']];
+            }
+            if ($op === 'cliLog' && PHP_SAPI === 'cli') {
+                if ($state['site_id'] !== $input['site_id'] || $state['base_url'] !== $input['base_url']) { return []; }
+                $state['log'][] = ['at'=>gmdate('c'), 'message'=>$input['message'], 'id'=>$input['id'] ?? ''];
+                $state['log'] = array_slice($state['log'], -250);
+            } elseif ($op === 'save') {
+                $url = rtrim(trim((string)($input['base_url'] ?? '')), '/');
+                $site = trim((string)($input['site_id'] ?? ''));
+                $parts = parse_url($url);
+                $local = in_array($parts['host'] ?? '', ['127.0.0.1','localhost'], true);
+                if (!filter_var($url, FILTER_VALIDATE_URL) || !in_array($parts['scheme'] ?? '', $local ? ['https','http'] : ['https'], true)
+                    || array_diff(array_keys($parts ?: []), ['scheme','host','port'])
+                    || !preg_match('/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iD', $site)) {
+                    throw new InvalidArgumentException('Enter an HTTPS service origin and a valid website UUID.');
+                }
+                $changed = $url !== $state['base_url'] || $site !== $state['site_id'];
+                foreach (['token','webhook_secret'] as $field) {
+                    $value = (string)($input[$field] ?? '');
+                    if (strlen($value) > 4096 || preg_match('/[\x00-\x1f\x7f]/', $value)) { throw new InvalidArgumentException('Invalid credential.'); }
+                    if ($changed && $state[$field] !== '' && $value === '') { throw new InvalidArgumentException('Enter fresh credentials for the new destination.'); }
+                    if ($value !== '') { $state[$field] = $value; }
+                }
+                if ($state['token'] === '') { throw new InvalidArgumentException('Enter the website access token.'); }
+                if ($changed) { $state['events'] = []; $state['log'] = []; }
+                $state['base_url'] = $url;
+                $state['site_id'] = $site;
+            } elseif ($op === 'refresh') {
+                if (!$state['token']) { throw new InvalidArgumentException('Save the connection first.'); }
+                $url = $state['base_url'].'/v1/sites/'.$state['site_id'].'/deliveries?limit=100';
+                $http = curl_init($url);
+                $body = '';
+                curl_setopt_array($http, [CURLOPT_HTTPHEADER=>['Accept: application/json','Authorization: Bearer '.$state['token']],
+                    CURLOPT_FOLLOWLOCATION=>false, CURLOPT_CONNECTTIMEOUT=>4, CURLOPT_TIMEOUT=>10,
+                    CURLOPT_WRITEFUNCTION=>static function ($h, string $chunk) use (&$body): int {
+                        if (strlen($body)+strlen($chunk)>2097152) { return 0; }
+                        $body .= $chunk;
+                        return strlen($chunk);
+                    }]);
+                $ok = curl_exec($http);
+                $status = curl_getinfo($http, CURLINFO_RESPONSE_CODE);
+                $page = $ok && $status === 200 ? json_decode($body, true) : null;
+                if (!is_array($page['items'] ?? null) || !array_is_list($page['items']) || count($page['items']) > 100) {
+                    throw new RuntimeException($status ? "Delivery lookup failed (HTTP $status)." : 'Could not reach posting-service.');
+                }
+                foreach ($page['items'] as $item) {
+                    $id = $item['id'] ?? '';
+                    if (!is_string($id) || !preg_match('/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iD', $id)) {
+                        throw new RuntimeException('Unexpected delivery response.');
+                    }
+                    $state['events'][$id] = ['id'=>$id, 'created_at'=>(string)($item['created_at'] ?? ''), 'version'=>(string)($item['content_item_version_id'] ?? '')];
+                }
+                $state['events'] = array_slice($state['events'], -250, null, true);
+            } elseif ($op !== 'read') {
+                throw new InvalidArgumentException('Unknown connection operation.');
+            }
+            if ($op !== 'read') {
+                $nonce = random_bytes(24);
+                $bytes = $nonce.sodium_crypto_secretbox(json_encode($state, JSON_THROW_ON_ERROR), $nonce, $key);
+                $tmp = tempnam($directory, 'connection-');
+                try {
+                    if (!$tmp || file_put_contents($tmp, $bytes) !== strlen($bytes) || !rename($tmp, $file)) {
+                        throw new RuntimeException('Could not save the connection.');
+                    }
+                } finally { if ($tmp && is_file($tmp)) { unlink($tmp); } }
+            }
+            return ['base_url'=>$state['base_url'], 'site_id'=>$state['site_id'], 'has_token'=>$state['token'] !== '',
+                'has_secret'=>$state['webhook_secret'] !== '', 'log'=>array_reverse($state['log'] ?? []), 'events'=>array_values($state['events'])];
+        } finally {
+            flock($lock, LOCK_UN);
+            fclose($lock);
+        }
+    }
+}

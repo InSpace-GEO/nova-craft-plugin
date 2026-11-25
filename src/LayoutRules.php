@@ -8,13 +8,16 @@ use RuntimeException;
 final class LayoutRules
 {
     /** Supported destinations are scalar text. Legacy IDs h1, title and content retain their stored meaning. */
-    private static function purposes(string $handle, string $type): array
+    private static function purposes(string $handle, string $type, bool $optional = true): array
     {
         $roles = ['unmapped' => 'Keep existing content', 'h1' => 'Title', 'title' => 'SEO title (NOVA title)',
             'meta_description' => 'Meta description', 'intro' => 'Introduction', 'content' => 'Rich text',
             'image_alt' => 'Image description', 'button_text' => 'Button text', 'faq_question' => 'FAQ question',
             'faq_answer' => 'FAQ answer', 'banner' => 'Banner content', 'cta' => 'Call to action',
             'custom' => 'Custom purpose'];
+        if ($optional && !in_array($handle, ['title', 'slug'], true)) {
+            $roles = ['unmapped' => $roles['unmapped'], 'omit' => 'Omit this field from new pages'] + $roles;
+        }
         if (preg_match('/heading|button|tab_title|question/i', $handle)) {
             return array_diff_key($roles, array_flip(['intro', 'content', 'faq_answer', 'banner', 'cta']));
         }
@@ -68,8 +71,8 @@ final class LayoutRules
                     }
                     $purpose = $change['purpose'] ?? null;
                     $instructions = $change['instructions'] ?? '';
-                    $supported = is_string($purpose) && (array_key_exists($purpose, self::purposes($handle, $type))
-                        || ($next[$handle]['purpose'] ?? null) === $purpose
+                    $supported = is_string($purpose) && (array_key_exists($purpose, self::purposes($handle, $type, $available[$handle]))
+                        || ($purpose !== 'omit' && ($next[$handle]['purpose'] ?? null) === $purpose)
                         || ($operation === 'save' && in_array($purpose, ['content', 'h1', 'title', 'meta_description'], true)));
                     if (!$supported ||
                         !is_string($instructions) || mb_strlen($instructions) > 1000) {
@@ -79,7 +82,7 @@ final class LayoutRules
                         unset($next[$handle]);
                         continue;
                     }
-                    $rule = ['purpose' => $purpose, 'instructions' => trim($instructions)];
+                    $rule = ['purpose' => $purpose, 'instructions' => $purpose === 'omit' ? '' : trim($instructions)];
                     if ($purpose === 'custom') {
                         $label = $change['label'] ?? '';
                         if (!is_string($label) || trim($label) === '' || mb_strlen($label) > 160 || $rule['instructions'] === '') {
@@ -106,9 +109,10 @@ final class LayoutRules
             } elseif (($input['operation'] ?? '') !== 'read') {
                 throw new InvalidArgumentException('Unknown layout operation.');
             }
-            return ['revision' => $layout['revision'], 'rule' => $layout['fields'][$field] ?? null, 'mappedFields' => array_keys($layout['fields']),
+            return ['revision' => $layout['revision'], 'rule' => $layout['fields'][$field] ?? null, 'mappedFields' => array_keys(array_filter($layout['fields'], fn ($rule) => $rule['purpose'] !== 'omit')),
+                'omittedFields' => array_keys(array_filter($layout['fields'], fn ($rule) => $rule['purpose'] === 'omit')),
                 'fields' => $layout['fields'], 'purposes' => array_combine(array_keys($available),
-                    array_map(fn ($handle) => self::purposes($handle, $type), array_keys($available)))];
+                    array_map(fn ($handle) => self::purposes($handle, $type, $available[$handle]), array_keys($available)))];
         } finally {
             flock($lock, LOCK_UN);
             fclose($lock);

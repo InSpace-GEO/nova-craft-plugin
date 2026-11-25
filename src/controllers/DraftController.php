@@ -26,19 +26,37 @@ final class DraftController extends Controller
         }
         $handle = $request->getRequiredBodyParam('field');
         $field = $entry->getFieldLayout()->getFieldByHandle($handle);
-        if (!$field instanceof PlainText) {
+        if (!($handle === 'title' && $entry->getType()->hasTitleField) && !$field instanceof PlainText) {
             throw new BadRequestHttpException('Choose a plain-text field on this entry.');
         }
         return [$entry, $handle];
+    }
+
+    public function actionConnection(): Response
+    {
+        $this->requireCpRequest();
+        $this->requirePostRequest();
+        $this->requireAdmin();
+        try {
+            $result = \InSpace\NovaCraft\Connection::handle(Craft::$app->getPath()->getStoragePath().'/nova-private',
+                Craft::$app->getConfig()->getGeneral()->securityKey, Craft::$app->getRequest()->getBodyParams());
+            return $this->asJson($result);
+        } catch (\InvalidArgumentException|\RuntimeException $e) {
+            Craft::$app->getResponse()->setStatusCode(422);
+            return $this->asJson(['error'=>$e->getMessage()]);
+        }
     }
 
     public function actionRule(): Response
     {
         [$entry, $handle] = $this->editableField();
         $this->requireAdmin();
-        $available = [];
+        $available = $entry->getType()->hasTitleField ? ['title'=>false] : [];
         foreach ($entry->getFieldLayout()->getCustomFields() as $field) {
-            if ($field instanceof PlainText) { $available[$field->handle] = true; }
+            if ($field instanceof PlainText) {
+                $element = $field->layoutElement;
+                $available[$field->handle] = !($element?->required ?? true);
+            }
         }
         try {
             return $this->asJson(LayoutRules::handle(Craft::$app->getPath()->getStoragePath() . '/nova-layouts',

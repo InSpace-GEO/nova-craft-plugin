@@ -1,0 +1,89 @@
+[
+  {
+    "slug": "zonadvies",
+    "title": "Zonwering",
+    "type": "novaZonadvies",
+    "entries": [
+      {
+        "slug": "screens",
+        "values": [
+          "Windvaste screens",
+          "Een smal raam op het westen vraagt om een doek dat licht doorlaat.",
+          "Tijdens de opname vergelijken we de doekstalen tegen het glas en bekijken we de ruimte voor de geleiders.",
+          "Leg de gewenste doorkijk vast voordat je een doek kiest."
+        ]
+      },
+      {
+        "slug": "rolluiken",
+        "values": [
+          "Onderhoud van rolluiken",
+          "Een stroef lopend rolluik kan meerdere oorzaken hebben.",
+          "De monteur inspecteert de geleiders, het pantser en de bediening afzonderlijk.",
+          "Noteer op welk moment het geluid ontstaat."
+        ]
+      }
+    ],
+    "headings": {
+      "bodyHeading": "Werkwijze",
+      "asideHeading": "Keuze bij de opname"
+    }
+  },
+  {
+    "slug": "atelierprojecten",
+    "title": "Atelierprojecten",
+    "type": "novaAtelier",
+    "entries": [
+      {
+        "slug": "keuken-aan-de-tuin",
+        "values": [
+          "Een eiken keuken aan de tuin",
+          "Het eiland volgt de zichtlijn naar de tuin.",
+          "De werkzijde combineert diepe laden met een doorlopend blad. Aan de kamerzijde houdt een open nis het volume licht.",
+          "Geborsteld eiken en matte natuursteen."
+        ]
+      },
+      {
+        "slug": "leeshoek",
+        "values": [
+          "Een leeshoek onder de trap",
+          "In een smalle hal ontstaat ruimte voor boeken en een zitplek.",
+          "De kast volgt de helling van de trap. Onderaan bieden brede vakken opbergruimte.",
+          "Gerookt eiken en wolvilt."
+        ]
+      }
+    ],
+    "headings": {
+      "bodyHeading": "Ontwerp",
+      "asideHeading": "Materiaal"
+    }
+  },
+  {
+    "slug": "materiaalnotities",
+    "title": "Materiaalnotities",
+    "type": "novaNotitie",
+    "entries": [
+      {
+        "slug": "geolied-eiken",
+        "values": [
+          "Geolied eiken in dagelijks gebruik",
+          "Een proefplank helpt om kleur en glans in huis te beoordelen.",
+          "Vergelijk de afwerking onder kunstlicht en daglicht. Bekijk daarbij ook het kopse hout.",
+          "Bewaar een afgewerkt reststuk als referentie."
+        ]
+      },
+      {
+        "slug": "zonlicht",
+        "values": [
+          "Zonlicht en materiaalkeuze",
+          "Langdurige lichtinval kan de kleur van hout beïnvloeden.",
+          "Maak tijdens het ontwerp een schets van de zonzijde en de schaduwzones in de ruimte.",
+          "Vergelijk stalen altijd op de geplande plaats."
+        ]
+      }
+    ],
+    "headings": {
+      "bodyHeading": "Achtergrond",
+      "asideHeading": "Advies"
+    }
+  }
+]

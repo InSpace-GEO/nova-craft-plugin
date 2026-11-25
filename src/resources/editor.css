@@ -75,3 +75,14 @@
 .nova-editor .nova-controls {grid-area:controls;}
 .nova-editor .nova-preview {grid-area:preview;}
 @media(max-width:950px){.nova-editor .nova-workspace {grid-template-areas:"controls" "preview";}}
+
+.nova-panel-nav {display:flex;gap:18px;border-bottom:1px solid var(--nova-line);margin:10px 0 22px}
+.nova-panel-nav button {background:none;border:0;border-bottom:3px solid transparent;padding:10px 4px;color:inherit;cursor:pointer}
+.nova-panel-nav button[aria-pressed=true] {border-bottom-color:#8511d9;font-weight:600}
+.nova-connection {padding:clamp(16px,3vw,32px);background:white;border:1px solid var(--nova-line);border-radius:12px}
+.nova-connection fieldset {border:0;margin:0;padding:0;max-width:38rem}
+.nova-connection label {display:block;font-weight:600;margin:14px 0}
+.nova-connection input {box-sizing:border-box;display:block;width:100%;margin-top:5px;border:1px solid #9ca9ad;border-radius:5px;padding:9px 12px}
+.nova-connection table {width:100%;text-align:left;margin-top:14px;overflow-wrap:anywhere}
+.nova-connection td,.nova-connection th {padding:8px;border-bottom:1px solid #ddd}
+.nova-publishing-app [data-layout-panel][hidden],.nova-publishing-app [data-nova-connection][hidden] {display:none!important}

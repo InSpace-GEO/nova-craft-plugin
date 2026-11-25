@@ -1,5 +1,76 @@
 (() => {
+function setupConnection(shell) {
+  const panel = shell.querySelector('[data-nova-connection]');
+  const layout = shell.querySelector('[data-layout-panel]');
+  const form = panel.querySelector('form');
+  const status = panel.querySelector('[role=status]');
+  const history = panel.querySelector('tbody');
+  const refresh = panel.querySelector('[data-refresh]');
+  const buttons = [...shell.querySelectorAll('[data-panel]')];
+  let loaded = false;
+  let busy = false;
+
+  async function request(operation) {
+    if (busy) return;
+    busy = true;
+    const data = new FormData(form);
+    data.set('operation', operation);
+    if (operation !== 'save') {
+      for (const name of ['base_url', 'site_id', 'token', 'webhook_secret']) data.delete(name);
+    }
+    form.querySelector('fieldset').disabled = true;
+    refresh.disabled = true;
+    status.textContent = 'Loading…';
+    try {
+      const response = await fetch(form.action, {method:'POST', body:data, headers:{Accept:'application/json','X-Requested-With':'XMLHttpRequest'}});
+      if (response.status === 403) throw Error('Administrator access is required to manage the NOVA connection.');
+      const result = await response.json();
+      if (!response.ok || !Array.isArray(result.events)) throw Error(result.error || 'Could not load the connection.');
+      if (operation !== 'refresh') {
+        form.elements.base_url.value = result.base_url;
+        form.elements.site_id.value = result.site_id;
+        for (const [name, configured] of [['token',result.has_token], ['webhook_secret',result.has_secret]]) {
+          form.elements[name].value = '';
+          form.elements[name].placeholder = configured ? 'Configured · leave blank to keep' : 'Enter credential';
+        }
+      }
+      loaded = true;
+      refresh.disabled = !result.has_token;
+      history.replaceChildren();
+      for (const event of result.events.sort((a,b) => b.created_at.localeCompare(a.created_at))) {
+        const row = history.insertRow();
+        for (const value of [event.created_at,event.id,event.version]) row.insertCell().textContent = value;
+      }
+      const log = panel.querySelector('[data-delivery-log]');
+      log.replaceChildren();
+      for (const entry of result.log || []) {
+        const row = log.insertRow();
+        for (const value of [entry.at, entry.id, entry.message]) row.insertCell().textContent = value;
+      }
+      panel.querySelector('[data-log-empty]').hidden = !!result.log?.length;
+      panel.querySelector('[data-empty]').hidden = !!result.events.length;
+      status.textContent = operation === 'save' ? 'Connection saved.' : operation === 'refresh' ? 'Delivery history refreshed.' : '';
+    } catch (error) {
+      status.textContent = error.message;
+      refresh.disabled = !loaded;
+    } finally {
+      form.querySelector('fieldset').disabled = !loaded;
+      busy = false;
+    }
+  }
+  buttons.forEach(button => button.addEventListener('click', () => {
+    const show = button.dataset.panel === 'connection';
+    panel.hidden = !show;
+    layout.hidden = show;
+    buttons.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+    if (show && !loaded) request('read');
+  }));
+  form.addEventListener('submit', event => {event.preventDefault(); request('save');});
+  refresh.addEventListener('click', () => request('refresh'));
+}
+
 function setupWizard(shell) {
+  setupConnection(shell);
   const destination = shell.querySelector('[data-destination]');
   const nav = shell.querySelector('.nova-steps');
   const steps = [...nav.querySelectorAll('button')];
@@ -106,7 +177,7 @@ function setupRules(form) {
     instructions.value = current.instructions || '';
     label.value = current.label || '';
     label.closest('label').hidden = current.purpose !== 'custom';
-    form.querySelector('[data-guidance]').hidden = current.purpose === 'unmapped';
+    form.querySelector('[data-guidance]').hidden = ['unmapped', 'omit'].includes(current.purpose);
     if (current.purpose === 'custom') form.querySelector('[data-guidance]').open = true;
   }
   function renderSeo() {
@@ -262,7 +333,10 @@ function setup(form) {
       region.addEventListener('click', event => {
         event.preventDefault();
         const marker = event.target.closest('[data-nova-field]');
-        if (!marker) return;
+        if (!marker) {
+          status.textContent = 'This part of the template has no identified entry field. Choose a destination from the field list.';
+          return;
+        }
         const handle = marker.dataset.novaField;
         if (![...field.options].some(option => option.value === handle)) return;
         field.value = handle;
