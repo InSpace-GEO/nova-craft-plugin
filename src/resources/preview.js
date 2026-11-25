@@ -494,8 +494,17 @@ function setup(form) {
     const normalize = text => text.trim().replace(/\s+/g, ' ');
     const marked = new Set(byHandle.keys());
     const owners = new Map();
+    const urls = new Map();
+    const linkFields = new Set([...field.options].filter(option => option.dataset.valueType === 'url').map(option => option.value));
     for (const [handle, value] of Object.entries(values)) {
       if (/^(seo|meta)_?(title|description)$/i.test(handle)) continue;
+      if (linkFields.has(handle)) {
+        try {
+          const href = new URL(value, region.ownerDocument.baseURI).href;
+          urls.set(href, urls.has(href) ? null : handle);
+        } catch { /* The native link may refer to a CMS object. */ }
+        continue;
+      }
       const text = normalize(value);
       owners.set(text, owners.has(text) ? null : handle);
     }
@@ -504,6 +513,13 @@ function setup(form) {
           node.querySelector('[data-nova-field],p,li,blockquote') || (node.checkVisibility ? !node.checkVisibility({visibilityProperty:true}) : !node.getClientRects().length)) continue;
       const handle = owners.get(normalize(node.textContent));
       if (!handle || marked.has(handle)) continue;
+      if (!byHandle.has(handle)) byHandle.set(handle, []);
+      byHandle.get(handle).push(node);
+    }
+    for (const node of region.querySelectorAll('a[href]')) {
+      const handle = urls.get(node.href);
+      if (!handle || marked.has(handle) || node.closest('[data-nova-field],nav,footer,[hidden],[aria-hidden="true"]')
+          || !node.getClientRects().length) continue;
       if (!byHandle.has(handle)) byHandle.set(handle, []);
       byHandle.get(handle).push(node);
     }

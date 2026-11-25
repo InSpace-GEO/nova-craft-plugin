@@ -37,10 +37,11 @@ try {
     $template = '00000000-0000-4000-8000-000000000003';
     $attempt = '00000000-0000-4000-8000-000000000004';
     $field = ['id'=>'heading','label'=>'Heading','required'=>true,'value_type'=>'text','constraints'=>[]];
-    $delivery['configuration'] = ['id'=>$template,'revision'=>1,'page_type'=>'service','name'=>'Region','groups'=>[],'fields'=>[$field]];
-    $delivery['content'] = ['heading'=>'Lokale inspectie'];
-    $authority = ['scope'=>$plan['scope'],'template'=>['page_type'=>'service','name'=>'Region','definition'=>['fields'=>[$field]]],
-        'targets'=>['heading'=>'bodyHeading'],'omissions'=>['editorNote']];
+    $link = ['id'=>'link','label'=>'Advieslink','value_type'=>'url'] + $field;
+    $delivery['configuration'] = ['id'=>$template,'revision'=>1,'page_type'=>'service','name'=>'Region','groups'=>[],'fields'=>[$field,$link]];
+    $delivery['content'] = ['heading'=>'Lokale inspectie','link'=>'https://example.org/advies'];
+    $authority = ['scope'=>$plan['scope'],'template'=>['page_type'=>'service','name'=>'Region','definition'=>['fields'=>[$field,$link]]],
+        'targets'=>['heading'=>'bodyHeading','link'=>'adviceLink'],'omissions'=>['editorNote']];
     $folder = $dir.'/templates/'.hash('sha256',json_encode([$origin,$site],JSON_THROW_ON_ERROR));
     mkdir($folder,0700,true);
     file_put_contents($folder.'/'.$template.'-1.json',json_encode($authority,JSON_THROW_ON_ERROR));
@@ -111,7 +112,8 @@ try {
         }
         if ($pass === 0) {
             $created = Entry::find()->id($result['items'][0]['draft_id'])->siteId($example->siteId)->drafts(null)->status(null)->one();
-            if (!$created || !$created->getIsUnpublishedDraft() || $created->uri !== $uri.'-worker' || $created->bodyHeading !== 'Lokale inspectie') {
+            if (!$created || !$created->getIsUnpublishedDraft() || $created->uri !== $uri.'-worker' || $created->bodyHeading !== 'Lokale inspectie'
+                || $created->adviceLink?->getUrl() !== 'https://example.org/advies#advies') {
                 throw new RuntimeException('Worker command did not produce the mapped native draft.');
             }
         }

@@ -41,7 +41,7 @@
 {% for section in craft.app.entries.allSections %}
   {% for entryType in section.entryTypes %}
     {% set fields = entryType.fieldLayout.customFields %}
-    {% set editable = fields|filter(f => className(f) == 'craft\\fields\\PlainText') %}
+    {% set editable = fields|filter(f => className(f) == 'craft\\fields\\PlainText' or (className(f) == 'craft\\fields\\Link' and 'url' in f.types)) %}
     {% set examples = craft.entries.sectionId(section.id).typeId(entryType.id).limit(100).all() %}
     <section class="nova-editor">
       <header class="nova-head"><h2>{{ section.name }} · {{ entryType.name }}</h2></header>
@@ -55,7 +55,7 @@
           </select></label>
           <label>Destination field<select name="field">
           {% if entryType.hasTitleField %}<option value="title">Entry title</option>{% endif %}
-          {% for field in editable %}<option value="{{ field.handle }}">{{ field.name }}</option>{% endfor %}
+          {% for field in editable %}<option value="{{ field.handle }}" data-value-type="{{ className(field) == 'craft\\fields\\Link' ? 'url' : 'text' }}">{{ field.name }}</option>{% endfor %}
           </select></label>
           <div class="nova-rules">
           <fieldset data-rule-inputs disabled>

@@ -1,4 +1,5 @@
 <?php
+require __DIR__.'/../src/NativeField.php';
 use InSpace\NovaCraft\Connection;
 use InSpace\NovaCraft\DeliveryPlan;
 require __DIR__."/../src/DeliveryPlan.php";
@@ -59,10 +60,26 @@ try {
     try { $resolve(['content'=>[]]+$strict); throw new LogicException('Omitted required input was accepted'); }
     catch (RuntimeException $e) { checked(str_contains($e->getMessage(),'required delivery value')); }
     checked(count(glob("$dir/templates/*/".$first['template_id']."-*.json")) === 2);
+    $link = 'adviceLink';
+    $available = ['intro'=>true,$link=>true];
+    LayoutRules::handle("$dir/layouts",$scope,$link,['revision'=>'2','purpose'=>'link_url']+$rules,$available,[$link=>'url']);
+    $urlProjection = LayoutRules::handle("$dir/layouts",$scope,$link,$project,$available,[$link=>'url']);
+    $latest = $sync($urlProjection);
+    $config = $delivery['configuration'];
+    $config['revision'] = $latest['template_revision'];
+    $config['fields'] = $urlProjection['template']['definition']['fields'];
+    $urlId = array_search($link,$urlProjection['targets'],true);
+    checked(array_column($config['fields'],'value_type','id')[$urlId] === 'url');
+    $urlDelivery = ['configuration'=>$config,'content'=>$delivery['content']+[$urlId=>'https://example.org/test']]+$delivery;
+    checked($resolve($urlDelivery)['values'][$link] === 'https://example.org/test');
+    checked($resolve($urlDelivery)['url_fields'] === [$link]);
+    $urlDelivery['content'][$urlId] = 'javascript:void(0)';
+    try { $resolve($urlDelivery); throw new LogicException('Unsafe URL accepted'); }
+    catch (RuntimeException $e) { checked(str_contains($e->getMessage(),'Invalid value')); }
     $state = json_decode(file_get_contents($file),true);
     $state['template']['revision']++;
     file_put_contents($file,json_encode($state));
-    try { $sync($updated); throw new LogicException('An outside edit was accepted'); }
+    try { $sync($urlProjection); throw new LogicException('An outside edit was accepted'); }
     catch (RuntimeException $e) { checked(str_contains($e->getMessage(),'remote template changed')); }
     echo "Template creation, default routing, repeat sync, updates, frozen revisions and conflict checks passed\n";
 } finally {

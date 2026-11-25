@@ -4,7 +4,7 @@ namespace InSpace\NovaCraft\controllers;
 
 use Craft;
 use craft\elements\Entry;
-use craft\fields\PlainText;
+use InSpace\NovaCraft\NativeField;
 use craft\web\Controller;
 use yii\web\BadRequestHttpException;
 use yii\web\Response;
@@ -26,8 +26,8 @@ final class DraftController extends Controller
         }
         $handle = $request->getRequiredBodyParam('field');
         $field = $entry->getFieldLayout()->getFieldByHandle($handle);
-        if (!($handle === 'title' && $entry->getType()->hasTitleField) && !$field instanceof PlainText) {
-            throw new BadRequestHttpException('Choose a plain-text field on this entry.');
+        if (!($handle === 'title' && $entry->getType()->hasTitleField) && NativeField::valueType($field) === null) {
+            throw new BadRequestHttpException('Choose a supported field on this entry.');
         }
         return [$entry, $handle];
     }
@@ -52,8 +52,10 @@ final class DraftController extends Controller
         [$entry, $handle] = $this->editableField();
         $this->requireAdmin(false);
         $available = $entry->getType()->hasTitleField ? ['title'=>false] : [];
+        $valueTypes = [];
         foreach ($entry->getFieldLayout()->getCustomFields() as $field) {
-            if ($field instanceof PlainText) {
+            if ($type = NativeField::valueType($field)) {
+                $valueTypes[$field->handle] = $type;
                 $element = $field->layoutElement;
                 $available[$field->handle] = !($element?->required ?? true);
             }
@@ -63,16 +65,17 @@ final class DraftController extends Controller
             if (($input['operation'] ?? '') === 'sync') {
                 $scope = [$entry->siteId, $entry->sectionId, $entry->typeId, $entry->id];
                 $projection = LayoutRules::handle(Craft::$app->getPath()->getStoragePath().'/nova-layouts', $scope, $handle,
-                    ['operation'=>'project','name'=>$entry->title,'contentType'=>$input['contentType'] ?? null], $available);
+                    ['operation'=>'project','name'=>$entry->title,'contentType'=>$input['contentType'] ?? null], $available, $valueTypes);
                 if ((string)$projection['revision'] !== ($input['revision'] ?? null)) { throw new \RuntimeException('Reload the newer saved layout.'); }
                 return $this->asJson(\InSpace\NovaCraft\Connection::syncLayout(Craft::$app->getPath()->getStoragePath().'/nova-private',
                     Craft::$app->getConfig()->getGeneral()->securityKey, $scope, $projection));
             }
             $layout = LayoutRules::handle(Craft::$app->getPath()->getStoragePath() . '/nova-layouts',
-                [$entry->siteId, $entry->sectionId, $entry->typeId, $entry->id], $handle, Craft::$app->getRequest()->getBodyParams(), $available);
+                [$entry->siteId, $entry->sectionId, $entry->typeId, $entry->id], $handle, Craft::$app->getRequest()->getBodyParams(), $available, $valueTypes);
             $samples = [];
             foreach (array_keys($available) as $handle) {
                 $value = $handle === 'title' ? $entry->title : $entry->getFieldValue($handle);
+                if (($valueTypes[$handle] ?? null) === 'url') { $value = $value?->getUrl(); }
                 if (is_string($value) && $value !== '') { $samples[$handle] = $value; }
             }
             return $this->asJson($layout + ['previewValues'=>$samples]);

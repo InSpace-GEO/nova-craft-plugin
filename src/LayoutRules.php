@@ -8,9 +8,10 @@ use RuntimeException;
 final class LayoutRules
 {
     /** Supported destinations are scalar text. Legacy IDs h1, title and content retain their stored meaning. */
-    private static function purposes(string $handle, string $type, bool $optional = true): array
+    private static function purposes(string $handle, string $type, bool $optional = true, string $valueType = 'text'): array
     {
-        $roles = self::textPurposes($handle,$type,$optional);
+        $roles = self::textPurposes($handle,$type,$optional,$valueType);
+        if ($valueType === 'url') { return $roles; }
         $key = strtolower(str_replace('_','',$handle));
         $sources = match ($key) {
             'title' => ['h1','title'],
@@ -24,8 +25,12 @@ final class LayoutRules
         return $roles;
     }
 
-    private static function textPurposes(string $handle, string $type, bool $optional = true): array
+    private static function textPurposes(string $handle, string $type, bool $optional = true, string $valueType = 'text'): array
     {
+        if ($valueType === 'url') {
+            return ['unmapped'=>'Keep existing content'] + ($optional ? ['omit'=>'Omit this field from new pages'] : [])
+                + ['link_url'=>'Link URL','custom'=>'Custom purpose'];
+        }
         $roles = ['unmapped' => 'Keep existing content', 'h1' => 'Title', 'title' => 'SEO title (NOVA title)',
             'meta_description' => 'Meta description', 'intro' => 'Introduction', 'content' => 'Rich text',
             'image_alt' => 'Image description', 'button_text' => 'Button text', 'faq_question' => 'FAQ question',
@@ -45,7 +50,7 @@ final class LayoutRules
     }
 
     /** Compile one saved scalar layout into the V3 request and its private native write map. */
-    private static function projection(array $layout, array $available, string $type, string $name): array
+    private static function projection(array $layout, array $available, string $type, string $name, array $valueTypes): array
     {
         if (!$layout['revision'] || trim($name) === '' || mb_strlen($name) > 200) {
             throw new InvalidArgumentException('Choose a saved layout and a template name.');
@@ -59,7 +64,7 @@ final class LayoutRules
             }
             $purpose = $rule['purpose'];
             // Retain the meaning of previously saved scalar purposes when the editor narrows its menu.
-            $roles = self::textPurposes($handle, $type, $available[$handle]);
+            $roles = self::textPurposes($handle, $type, $available[$handle], $valueTypes[$handle] ?? 'text');
             if (!isset($roles[$purpose])) {
                 throw new InvalidArgumentException('Review the saved purpose for ' . $handle);
             }
@@ -70,7 +75,7 @@ final class LayoutRules
             $id = 'field_' . hash('sha256', $handle);
             $targets[$id] = $handle;
             $destinations[] = ['id'=>$id, 'label'=>$handle, 'purpose'=>$rule['label'] ?? $roles[$purpose],
-                'value_type'=>'text', 'required'=>(!$available[$handle] || ($rule['required'] ?? false)), 'instructions'=>$rule['instructions']];
+                'value_type'=>$valueTypes[$handle] ?? 'text', 'required'=>(!$available[$handle] || ($rule['required'] ?? false)), 'instructions'=>$rule['instructions']];
             if (in_array($purpose, ['title','h1','meta_description','content','top_content','bottom_content','image_alt'], true)) {
                 $hints[] = ['field_id'=>$id, 'source_fields'=>[$purpose]];
             }
@@ -88,7 +93,7 @@ final class LayoutRules
     }
 
     /** A scope is a native design and locale/store binding supplied by the CMS. */
-    public static function handle(string $directory, array $scope, string $field, array $input, ?array $available = null): array
+    public static function handle(string $directory, array $scope, string $field, array $input, ?array $available = null, array $valueTypes = []): array
     {
         $available ??= [$field => true];
         $type = $input['contentType'] ?? null;
@@ -113,7 +118,7 @@ final class LayoutRules
                 : ['revision' => 0, 'fields' => []];
             $operation = $input['operation'] ?? '';
             if ($operation === 'project') {
-                return self::projection($layout, $available, $type, (string)($input['name'] ?? ''));
+                return self::projection($layout, $available, $type, (string)($input['name'] ?? ''),$valueTypes);
             }
             if ($operation === 'save' || $operation === 'saveLayout') {
                 if ((string)$layout['revision'] !== ($input['revision'] ?? null)) {
@@ -139,7 +144,7 @@ final class LayoutRules
                         if ($target !== '') {
                             $rule = $next[$missing];
                             if (!array_key_exists($target,$available) || isset($next[$target]) || array_key_exists($target,$changes)
-                                || !isset(self::purposes($target,$type,$available[$target])[$rule['purpose']])) {
+                                || !isset(self::purposes($target,$type,$available[$target],$valueTypes[$target] ?? 'text')[$rule['purpose']])) {
                                 throw new InvalidArgumentException('Choose an available, unmapped field that supports this purpose.');
                             }
                             $next[$target] = $rule;
@@ -153,9 +158,9 @@ final class LayoutRules
                     }
                     $purpose = $change['purpose'] ?? null;
                     $instructions = $change['instructions'] ?? '';
-                    $supported = is_string($purpose) && (array_key_exists($purpose, self::purposes($handle, $type, $available[$handle]))
+                    $supported = is_string($purpose) && (array_key_exists($purpose, self::purposes($handle, $type, $available[$handle],$valueTypes[$handle] ?? 'text'))
                         || ($purpose !== 'omit' && ($next[$handle]['purpose'] ?? null) === $purpose)
-                        || ($operation === 'save' && in_array($purpose, ['content', 'h1', 'title', 'meta_description'], true)));
+                        || ($operation === 'save' && ($valueTypes[$handle] ?? 'text') === 'text' && in_array($purpose, ['content', 'h1', 'title', 'meta_description'], true)));
                     if (!$supported ||
                         !is_string($instructions) || mb_strlen($instructions) > 1000) {
                         throw new InvalidArgumentException('Invalid field purpose or instructions.');
@@ -198,7 +203,7 @@ final class LayoutRules
                 'omittedFields' => array_keys(array_filter($layout['fields'], fn ($rule) => $rule['purpose'] === 'omit')),
                 'requiredFields' => array_keys(array_filter($available,fn ($optional) => !$optional)),
                 'fields' => $layout['fields'], 'purposes' => array_combine(array_keys($available),
-                    array_map(fn ($handle) => self::purposes($handle, $type, $available[$handle]), array_keys($available)))];
+                    array_map(fn ($handle) => self::purposes($handle, $type, $available[$handle],$valueTypes[$handle] ?? 'text'), array_keys($available)))];
         } finally {
             flock($lock, LOCK_UN);
             fclose($lock);

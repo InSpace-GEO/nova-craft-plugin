@@ -28,7 +28,7 @@ final class DeliveryPlan
             throw new RuntimeException('Delivery contains unknown native destinations.');
         }
         $fields = array_column($template['definition']['fields'],null,'id');
-        $seen = $values = [];
+        $seen = $values = $urlFields = [];
         foreach ($config['fields'] as $field) {
             $id = $field['id'] ?? null;
             if (!is_string($id) || !isset($fields[$id]) || isset($seen[$id])) {
@@ -44,12 +44,14 @@ final class DeliveryPlan
                 if ($field['required']) { throw new RuntimeException('A required delivery value is missing.'); }
                 continue;
             }
-            if ($field['value_type'] !== 'text' || !is_string($content[$id])) {
-                throw new RuntimeException('Invalid value for a native text destination.');
+            $url = $field['value_type'] === 'url';
+            if (!is_string($content[$id]) || ($url ? !NativeField::validUrl($content[$id]) : $field['value_type'] !== 'text')) {
+                throw new RuntimeException('Invalid value for a native destination.');
             }
+            if ($url) { $urlFields[] = $authority['targets'][$id]; }
             $values[$authority['targets'][$id]] = $content[$id];
         }
         if (count($seen) !== count($fields)) { throw new RuntimeException('The delivery configuration is incomplete.'); }
-        return ['scope'=>$authority['scope'],'values'=>$values,'omit_on_create'=>$authority['omissions']];
+        return ['scope'=>$authority['scope'],'values'=>$values,'omit_on_create'=>$authority['omissions']] + ($urlFields ? ['url_fields'=>$urlFields] : []);
     }
 }

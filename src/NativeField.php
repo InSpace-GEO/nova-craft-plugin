@@ -1,0 +1,23 @@
+<?php
+namespace InSpace\NovaCraft;
+
+use craft\fields\Link;
+use craft\fields\PlainText;
+
+final class NativeField
+{
+    public static function valueType(?\craft\base\FieldInterface $field): ?string
+    {
+        if ($field instanceof Link && isset($field->getLinkTypes()['url'])) { return 'url'; }
+        return $field instanceof PlainText ? 'text' : null;
+    }
+
+    public static function validUrl(string $value): bool
+    {
+        $parts = parse_url($value);
+        return is_array($parts) && in_array(strtolower($parts['scheme'] ?? ''), ['https','http'],true)
+            && !isset($parts['user']) && !isset($parts['pass'])
+            && !preg_match('~[\x00-\x20\x7f{}<>"\x5c]|%(?![0-9a-f]{2})~i',$value)
+            && filter_var($value,FILTER_VALIDATE_URL) !== false;
+    }
+}

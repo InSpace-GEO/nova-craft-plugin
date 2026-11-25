@@ -20,16 +20,24 @@ $delivery = ['id'=>'00000000-0000-4000-8000-000000000001','site_id'=>'00000000-0
     'url_id'=>'100','content_item_version_id'=>'101','source_sha256'=>str_repeat('e',64),
     'language'=>$site->language,'url'=>'http://localhost:18751/'.$uri,'publication_status'=>'draft'];
 $plan = ['scope'=>[$site->id,$example->sectionId,$example->typeId,$example->id],
-    'values'=>['title'=>'Local review','bodyHeading'=>'Lokale inspectie','demoBody'=>'0'],'omit_on_create'=>['editorNote']];
+    'values'=>['title'=>'Local review','bodyHeading'=>'Lokale inspectie','demoBody'=>'0','adviceLink'=>'https://example.org/review'],'url_fields'=>['adviceLink'],'omit_on_create'=>['editorNote']];
 try {
     $id = DraftWriter::create($dir,$delivery,$plan,(string)$actor->id);
     $draft = Entry::find()->id($id)->siteId($site->id)->drafts(null)->status(null)->one();
     if (!$draft || !$draft->getIsUnpublishedDraft() || $draft->uri !== $uri || $draft->title !== 'Local review'
         || $draft->bodyHeading !== 'Lokale inspectie' || $draft->demoBody !== '0' || trim((string)$draft->editorNote) !== ''
+        || $draft->adviceLink?->serialize() !== array_replace($example->adviceLink->serialize(),['value'=>'https://example.org/review'])
+        || $draft->adviceLink->getUrl() !== 'https://example.org/review#advies'
         || $draft->serviceCopy !== $example->serviceCopy || $draft->getAuthor()?->id !== $actor->id
         || DraftWriter::create($dir,$delivery,$plan,(string)$actor->id) !== $id) {
         throw new RuntimeException('Native draft or replay did not match.');
     }
+    $omitPlan = $plan;
+    unset($omitPlan['values']['adviceLink']);
+    $omitPlan['omit_on_create'][] = 'adviceLink';
+    $omitId = DraftWriter::create($dir,['url'=>$delivery['url'].'-omit']+$delivery,$omitPlan,(string)$actor->id);
+    $omitted = Entry::find()->id($omitId)->siteId($site->id)->drafts(null)->status(null)->one();
+    if (!$omitted || $omitted->adviceLink !== null || !$example->adviceLink) { throw new RuntimeException('Link omission failed.'); }
     $headers = get_headers('http://127.0.0.1/'.$uri,false,stream_context_create(['http'=>['header'=>"Host: localhost:18751\r\n",'follow_location'=>0]]));
     if (!preg_match('/^HTTP\/\S+ 404\b/', $headers[0] ?? '')) { throw new RuntimeException('Guest preview did not return 404.'); }
     try {
@@ -52,6 +60,9 @@ try {
     } catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'was removed')) { throw $e; } }
     echo "Craft native draft, field preservation, omission, actor, replay, URL collision and guest visibility passed\n";
 } finally {
+    if (isset($omitted) && $omitted && $omitted->getIsUnpublishedDraft() && $omitted->slug === $slug.'-omit') {
+        Craft::$app->getElements()->deleteElement($omitted);
+    }
     if (isset($draft) && $draft && $draft->getIsUnpublishedDraft() && $draft->slug === $slug) {
         Craft::$app->getElements()->deleteElement($draft);
     }

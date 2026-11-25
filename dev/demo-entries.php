@@ -26,7 +26,11 @@ foreach ($fixtures as $fixture) {
     $type = $entries->getEntryTypeByHandle($fixture['type']);
     $type ??= new EntryType(['name' => $fixture['title'], 'handle' => $fixture['type']]);
     $newHeadings = !$type->id || !$type->getFieldLayout()->getFieldByHandle('bodyHeading');
-    if ($newHeadings || !$type->getFieldLayout()->getFirstElementByType(TitleField::class)) {
+    $withLink = $fixture['slug'] === 'zonadvies';
+    $addLink = $withLink && (!$type->id || !$type->getFieldLayout()->getFieldByHandle('adviceLink'));
+    $exampleLink = ['type'=>'url','value'=>'http://localhost:18751/zonadvies/rolluiken','label'=>'Bekijk het advies',
+        'target'=>'_blank','rel'=>'noopener','urlSuffix'=>'#advies'];
+    if ($newHeadings || $addLink || !$type->getFieldLayout()->getFirstElementByType(TitleField::class)) {
         $layout = $type->getFieldLayout();
         $tabs = $layout->getTabs();
         $tab = $tabs[0] ?? new FieldLayoutTab(['name' => 'Content']);
@@ -40,6 +44,12 @@ foreach ($fixtures as $fixture) {
                 throw new RuntimeException(json_encode($field->getErrors()));
             }
             $elements[] = new CustomField($field);
+        }
+        if ($addLink) {
+            $link = $fields->getFieldByHandle('adviceLink') ?? new \craft\fields\Link(['handle'=>'adviceLink','name'=>'Advieslink',
+                'types'=>['url'],'showLabelField'=>true,'advancedFields'=>['target','rel','urlSuffix']]);
+            if (!$link->id && !$fields->saveField($link)) { throw new RuntimeException(json_encode($link->getErrors())); }
+            $elements[] = new CustomField($link);
         }
         $tab->setElements($elements);
         $layout->setTabs($tabs ?: [$tab]);
@@ -68,6 +78,10 @@ foreach ($fixtures as $fixture) {
             }
         }
         if ($existing) {
+            if ($addLink) {
+                $existing->setFieldValue('adviceLink',$exampleLink);
+                if (!Craft::$app->getElements()->saveElement($existing)) { throw new RuntimeException(json_encode($existing->getErrors())); }
+            }
             if ($newHeadings) {
                 foreach ($fixture['headings'] as $handle => $value) {
                     $existing->setFieldValue($handle, $value);
@@ -78,6 +92,7 @@ foreach ($fixtures as $fixture) {
         }
         [$title, $intro, $body, $note] = $row['values'];
         $entry = new Entry(['sectionId' => $section->id, 'typeId' => $type->id, 'siteId' => $site->id, 'title' => $title, 'slug' => $row['slug']]);
+        if ($withLink) { $entry->setFieldValue('adviceLink',$exampleLink); }
         $entry->setFieldValues(['serviceCopy' => $intro, 'demoBody' => $body, 'editorNote' => $note, 'seoTitle' => $title, 'metaDescription' => $intro] + $fixture['headings']);
         if (!Craft::$app->getElements()->saveElement($entry)) {
             throw new RuntimeException(json_encode($entry->getErrors()));

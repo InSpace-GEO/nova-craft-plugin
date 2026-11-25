@@ -4,7 +4,6 @@ namespace InSpace\NovaCraft;
 use Craft;
 use craft\elements\Entry;
 use craft\elements\User;
-use craft\fields\PlainText;
 use craft\helpers\ElementHelper;
 use craft\helpers\StringHelper;
 use craft\models\Section;
@@ -62,8 +61,15 @@ final class DraftWriter
                 continue;
             }
             $field = $example->getFieldLayout()->getFieldByHandle($handle);
-            if (!$field instanceof PlainText || ($value === null && $field->layoutElement?->required)) {
+            $type = NativeField::valueType($field);
+            $expected = in_array($handle,$plan['url_fields'] ?? [],true) ? 'url' : 'text';
+            if (!$type || ($value !== null && $type !== $expected) || ($value === null && $field->layoutElement?->required)) {
                 throw new RuntimeException('A destination field changed or cannot be omitted.');
+            }
+            if ($value !== null && $type === 'url') {
+                if (!NativeField::validUrl($value) || strlen($value) > $field->maxLength) { throw new RuntimeException('Invalid URL for the native Link field.'); }
+                $original = $example->getFieldValue($handle);
+                $value = ['type'=>'url','value'=>$value] + ($original?->serialize() ?? []);
             }
             $attributes['fieldValues'][$handle] = $value;
         }
