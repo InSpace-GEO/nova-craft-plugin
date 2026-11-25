@@ -45,7 +45,29 @@ try {
     mkdir($folder,0700,true);
     file_put_contents($folder.'/'.$template.'-1.json',json_encode($authority,JSON_THROW_ON_ERROR));
     $bytes = json_encode($delivery,JSON_THROW_ON_ERROR);
-    $run = fn () => \InSpace\NovaCraft\Connection::deliverDraft($dir,$key,$origin,$site,$bytes,(string)$actor->id,$attempt,'"'.hash('sha256',$bytes).'"');
+    $deliver = fn () => \InSpace\NovaCraft\Connection::deliverDraft($dir,$key,$origin,$site,$bytes,(string)$actor->id,$attempt,'"'.hash('sha256',$bytes).'"');
+    $listing = ['id'=>$delivery['id'],'content_item_version_id'=>$delivery['content_item_version_id'],
+        'source_sha256'=>$delivery['source_sha256'],'created_at'=>'2026-01-01T00:00:00Z'];
+    $second = ['id'=>'00000000-0000-4000-8000-000000000099']+$listing;
+    $now = 1000;
+    $calls = 0;
+    $discover = static function ($cursor) use ($listing,$second,&$calls) {
+        if (($calls++ === 0 ? null : '2') !== $cursor) { throw new LogicException('Lost the discovery checkpoint.'); }
+        return json_encode(['items'=>$cursor === null ? [$listing,$second] : [],'next_cursor'=>'2'],JSON_THROW_ON_ERROR);
+    };
+    $run = function () use ($dir,$origin,$site,$discover,$deliver,$listing,&$now) {
+        $queue = \InSpace\NovaCraft\DeliveryWorker::run($dir,$origin,$site,$discover,static function ($item) use ($deliver,$listing) {
+            if ($item !== $listing) { return 'independent item'; }
+            return $deliver();
+        },$now);
+        $now += 3600;
+        if (isset($queue['errors'][$listing['id']])) {
+            if ($now === 4600 && $queue['items'] !== ['independent item']) { throw new LogicException('Blocked another queued delivery.'); }
+            throw new RuntimeException($queue['errors'][$listing['id']]);
+        }
+        if ($queue['pending'] || count($queue['items']) !== 1) { throw new LogicException('Unexpected queue state.'); }
+        return $queue['items'][0];
+    };
     try { $run(); throw new LogicException('Accepted an acknowledgment for another event.'); }
     catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'identity mismatch')) { throw $e; } }
     foreach (['received_complete','publication_succeeded'] as $stage) {
@@ -55,7 +77,7 @@ try {
         if (($stage === 'received_complete') === (bool)$draft) { throw new RuntimeException('Native write occurred in the wrong phase.'); }
     }
     $id = $run();
-    if ($id !== $run() || !$draft || !$draft->getIsUnpublishedDraft() || (string)$draft->id !== $id || $draft->bodyHeading !== 'Lokale inspectie') {
+    if ($id !== $deliver() || !$draft || !$draft->getIsUnpublishedDraft() || (string)$draft->id !== $id || $draft->bodyHeading !== 'Lokale inspectie') {
         throw new RuntimeException('Receipt recovery produced a different native draft.');
     }
     $history = json_decode(file_get_contents($dir.'/history'),true,flags:JSON_THROW_ON_ERROR);
@@ -64,12 +86,45 @@ try {
         || $history[3]['publication']['native']['id'] !== $id || $history[3]['publication']['url_status'] !== 'provisional') {
         throw new RuntimeException('Incorrect receipt identity, order or native evidence.');
     }
+    // Run the shipped CLI with a separate Craft storage root and two real worker processes.
+    $cliRoot = $dir.'/cli-storage';
+    $private = $cliRoot.'/nova-private';
+    $cliKey = Craft::$app->getConfig()->getGeneral()->securityKey;
+    \InSpace\NovaCraft\Connection::handle($private,$cliKey,['operation'=>'save','base_url'=>$origin,'site_id'=>$site,'token'=>'local-receipt-test']);
+    $cliFolder = $private.'/templates/'.basename($folder);
+    mkdir($cliFolder,0700,true);
+    copy($folder.'/'.$template.'-1.json',$cliFolder.'/'.$template.'-1.json');
+    $delivery['id'] = '00000000-0000-4000-8000-000000000008';
+    $delivery['url'] .= '-worker';
+    file_put_contents($dir.'/history.snapshot',json_encode($delivery,JSON_THROW_ON_ERROR));
+    for ($pass=0;$pass<2;$pass++) {
+        $child = proc_open([PHP_BINARY,__DIR__.'/../bin/inspect-deliveries.php','--work-drafts','--storagePath='.$cliRoot],
+            [1=>['pipe','w'],2=>['pipe','w']],$pipes,'/app',['NOVA_POSTING_USER_ID'=>(string)$actor->id]+getenv());
+        $output = stream_get_contents($pipes[1]);
+        $error = stream_get_contents($pipes[2]);
+        fclose($pipes[1]);
+        fclose($pipes[2]);
+        if (proc_close($child) !== 0) { throw new RuntimeException('Worker command failed: '.$output.$error); }
+        $result = json_decode($output,true,flags:JSON_THROW_ON_ERROR);
+        if ($result['next_cursor'] !== '1' || $result['pending'] !== 0 || count($result['items']) !== 1-$pass) {
+            throw new RuntimeException('Worker command failed to resume discovery.');
+        }
+        if ($pass === 0) {
+            $created = Entry::find()->id($result['items'][0]['draft_id'])->siteId($example->siteId)->drafts(null)->status(null)->one();
+            if (!$created || !$created->getIsUnpublishedDraft() || $created->uri !== $uri.'-worker' || $created->bodyHeading !== 'Lokale inspectie') {
+                throw new RuntimeException('Worker command did not produce the mapped native draft.');
+            }
+        }
+    }
+    echo "Two worker command invocations discovered, wrote and acknowledged one Craft draft.\n";
     echo "Receipt retries replayed both events around one verified native draft.\n";
 } finally {
     proc_terminate($service);
     proc_close($service);
     $draft = Entry::find()->uri($uri)->siteId($example->siteId)->drafts(null)->status(null)->one();
     if ($draft && $draft->getIsUnpublishedDraft() && $draft->slug === $slug) { Craft::$app->getElements()->deleteElement($draft); }
+    $cliDraft = Entry::find()->uri($uri.'-worker')->siteId($example->siteId)->drafts(null)->status(null)->one();
+    if ($cliDraft && $cliDraft->getIsUnpublishedDraft() && $cliDraft->slug === $slug.'-worker') { Craft::$app->getElements()->deleteElement($cliDraft); }
     $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::CHILD_FIRST);
     foreach ($files as $file) { $file->isDir() ? rmdir($file->getPathname()) : unlink($file->getPathname()); }
     rmdir($dir);

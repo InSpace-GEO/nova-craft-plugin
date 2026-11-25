@@ -76,13 +76,17 @@ try {
         || !uuid($site) || !$token || preg_match('/[\r\n\x00]/', $token)) {
         throw new RuntimeException('Configure NOVA_SERVICE_URL, NOVA_SITE_ID and NOVA_SITE_TOKEN.');
     }
+    $worker = in_array('--work-drafts',$argv,true);
     $report = in_array('--deliver-draft',$argv,true);
     $draftId = ($report || in_array('--create-draft',$argv,true)) ? getenv('NOVA_CREATE_DRAFT_DELIVERY') : null;
     $actorId = getenv('NOVA_POSTING_USER_ID') ?: '';
+    if ($worker && (!$actorId || !isset($directory) || $draftId !== null || in_array('--plan',$argv,true))) {
+        throw new RuntimeException('The draft worker requires the saved site connection, one posting user and no other mode.');
+    }
     if ($draftId !== null && (!uuid($draftId) || !$actorId || !isset($directory))) {
         throw new RuntimeException('Draft creation requires a delivery UUID, posting user ID and the saved site connection.');
     }
-    $draftCreated = false;
+
     $planning = in_array('--plan', $argv, true);
     if ($planning && !isset($directory)) { throw new RuntimeException('Use the saved site connection when resolving synchronized layouts.'); }
     $path = "$base/v1/sites/$site/deliveries";
@@ -92,18 +96,13 @@ try {
     if ($cursor !== null && !\InSpace\NovaCraft\DeliveryPage::decimalId($cursor)) {
         throw new RuntimeException('Invalid NOVA_DISCOVERY_CURSOR.');
     }
-    if ($report) {
-        $page = ['items'=>[['id'=>$draftId]],'next_cursor'=>null];
-    } else {
-        [$raw] = readService($path . '?limit=100' . ($cursor === null ? '' : '&cursor='.rawurlencode($cursor)), $token);
-        $page = \InSpace\NovaCraft\DeliveryPage::parse($raw, $cursor);
-    }
-    $result = [];
-    foreach ($page['items'] as $item) {
-        $id = $item['id'] ?? null;
-        if (!uuid($id) || isset($result[$id])) {
-            throw new RuntimeException('Invalid or duplicate discovery identity.');
-        }
+    $discover = static function (?string $cursor) use ($path,$token,$worker): string {
+        return readService($path.'?limit='.($worker ? 10 : 100).($cursor === null ? '' : '&cursor='.rawurlencode($cursor)),$token)[0];
+    };
+    $directory ??= null;
+    $key ??= null;
+    $processItem = static function (array $item) use ($report,$worker,$draftId,$actorId,$path,$token,$site,$base,$record,$planning,$directory,$key): array {
+        $id = $item['id'];
         [$bytes, $headers] = readService("$path/$id", $token);
         if (($headers['etag'] ?? []) !== ['"' . hash('sha256', $bytes) . '"'] ||
             count($headers['x-nova-attempt-id'] ?? []) !== 1 || !uuid($headers['x-nova-attempt-id'][0])) {
@@ -119,22 +118,39 @@ try {
             throw new RuntimeException('Snapshot belongs to another site.');
         }
         if ($record) { $record('Snapshot verified', $id); }
-        $result[$id] = ['delivery_id' => $id, 'version_id' => $snapshot['content_item_version_id']];
-        if ($id === $draftId) {
-            $result[$id]['draft_id'] = $report
+        $result = ['delivery_id' => $id, 'version_id' => $snapshot['content_item_version_id']];
+        if ($worker || $id === $draftId) {
+            $result['draft_id'] = ($worker || $report)
                 ? \InSpace\NovaCraft\Connection::deliverDraft($directory,$key,$base,$site,$bytes,$actorId,$headers['x-nova-attempt-id'][0],$headers['etag'][0])
                 : \InSpace\NovaCraft\Connection::createDraft($directory,$key,$base,$site,$snapshot,$actorId);
-            if ($report) { $record('Draft delivery confirmed',$id); }
-            $draftCreated = true;
+            if ($worker || $report) { $record('Draft delivery confirmed',$id); }
         }
         if ($planning) {
             $plan = \InSpace\NovaCraft\DeliveryPlan::resolve($directory,$base,$site,$snapshot);
-            $result[$id]['destination_fields'] = array_keys($plan['values']);
-            $result[$id]['omitted_on_create'] = $plan['omit_on_create'];
+            $result['destination_fields'] = array_keys($plan['values']);
+            $result['omitted_on_create'] = $plan['omit_on_create'];
         }
+        return $result;
+    };
+    $process = static function (array $item) use ($processItem,$record): array {
+        try {
+            return $processItem($item);
+        } catch (Throwable $error) {
+            if ($record) { $record('Delivery processing failed',$item['id']); }
+            throw $error;
+        }
+    };
+    if ($worker) {
+        $result = \InSpace\NovaCraft\DeliveryWorker::run($directory,$base,$site,$discover,$process);
+        echo json_encode($result,JSON_THROW_ON_ERROR).PHP_EOL;
+        exit(empty($result['errors']) ? 0 : 1);
     }
-    if ($draftId && !$draftCreated) { throw new RuntimeException('The selected delivery was not found on this discovery page.'); }
-    echo json_encode(['items' => array_values($result), 'next_cursor' => $page['next_cursor']], JSON_THROW_ON_ERROR) . PHP_EOL;
+    $page = $report ? ['items'=>[['id'=>$draftId]],'next_cursor'=>null] : \InSpace\NovaCraft\DeliveryPage::parse($discover($cursor),$cursor);
+    $items = array_map($process,$page['items']);
+    if ($draftId && !in_array($draftId,array_column($items,'delivery_id'),true)) {
+        throw new RuntimeException('The selected delivery was not found on this discovery page.');
+    }
+    echo json_encode(['items'=>$items,'next_cursor'=>$page['next_cursor']], JSON_THROW_ON_ERROR).PHP_EOL;
 } catch (Throwable $error) {
     if (isset($record) && $record && !empty($token)) {
         try { $record('Delivery inspection failed', isset($id) && uuid($id) ? $id : ''); } catch (Throwable) {}
