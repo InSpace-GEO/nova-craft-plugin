@@ -27,6 +27,14 @@ final class Connection
         return $result['draft_id'];
     }
 
+    public static function deliverDraft(string $directory, string $key, string $origin, string $site, string $bytes, string $actor, string $attempt, string $etag): string
+    {
+        if (PHP_SAPI !== 'cli') { throw new RuntimeException('Draft delivery requires the CLI worker.'); }
+        $result = self::transact($directory,$key,['operation'=>'deliverDraft','origin'=>$origin,'site'=>$site,
+            'bytes'=>$bytes,'actor'=>$actor,'attempt'=>$attempt,'etag'=>$etag]);
+        return $result['draft_id'];
+    }
+
     public static function inspection(string $directory, string $key, array $input): array
     {
         if (PHP_SAPI !== 'cli' || !in_array($input['operation'] ?? '', ['cliLog','cliCredentials'], true)) {
@@ -57,9 +65,14 @@ final class Connection
                 $state = json_decode($plain, true, flags: JSON_THROW_ON_ERROR);
             }
             $op = $input['operation'] ?? 'read';
-            if ($op === 'draft') {
+            if ($op === 'draft' || $op === 'deliverDraft') {
                 if ($input['origin'] !== $state['base_url'] || $input['site'] !== $state['site_id'] || !$state['token']) {
                     throw new RuntimeException('The owning site connection has changed.');
+                }
+                if ($op === 'deliverDraft') {
+                    $snapshot = json_decode($input['bytes'],true,64,JSON_THROW_ON_ERROR);
+                    $plan = DeliveryPlan::resolve($directory,$state['base_url'],$state['site_id'],$snapshot);
+                    return ['draft_id'=>DraftDelivery::run($directory,$state,$input['bytes'],$input['attempt'],$input['etag'],$input['actor'],$plan)];
                 }
                 $plan = DeliveryPlan::resolve($directory,$state['base_url'],$state['site_id'],$input['snapshot']);
                 return ['draft_id'=>DraftWriter::create($directory.'/drafts',$input['snapshot'],$plan,$input['actor'])];
