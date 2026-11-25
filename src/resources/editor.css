@@ -74,3 +74,9 @@
 .nova-editor .nova-rules details label {margin:8px 0;}
 .nova-editor .nova-rule-actions {display:flex;gap:8px;align-items:center;flex-wrap:wrap;}
 .nova-editor .nova-controls>.nova-save {margin-top:4px;}
+
+.nova-editor .nova-workspace::before,.nova-editor .nova-workspace::after {content:none!important;display:none!important;}
+.nova-editor .nova-workspace {grid-template-areas:"controls preview";}
+.nova-editor .nova-controls {grid-area:controls;}
+.nova-editor .nova-preview {grid-area:preview;}
+@media(max-width:950px){.nova-editor .nova-workspace {grid-template-areas:"controls" "preview";}}
