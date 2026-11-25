@@ -50,6 +50,7 @@ final class DraftController extends Controller
             }
             $result = \InSpace\NovaCraft\Connection::handle(Craft::$app->getPath()->getStoragePath().'/nova-private',
                 Craft::$app->getConfig()->getGeneral()->securityKey, $input);
+            if ($result['resume_discovery']) { \InSpace\NovaCraft\ReadyWake::runAfterResponse(CRAFT_BASE_PATH,dirname(__DIR__,2).'/bin/inspect-deliveries.php'); }
             return $this->asJson($result);
         } catch (\InvalidArgumentException|\RuntimeException $e) {
             Craft::$app->getResponse()->setStatusCode(422);

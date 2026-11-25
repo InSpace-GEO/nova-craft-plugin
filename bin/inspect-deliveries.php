@@ -70,7 +70,7 @@ try {
                 if (is_file($directory.'/connection.bin')) {
                     $credentials = \InSpace\NovaCraft\Connection::inspection($directory, $key, ['operation'=>'cliCredentials']);
                     $wake = \InSpace\NovaCraft\ReadyWake::path($directory,$credentials['base_url'],$credentials['site_id']);
-                    if ($credentials['posting_user_id'] !== '' && \InSpace\NovaCraft\ReadyWake::pending($wake)) {
+                    if ($credentials['posting_user_id'] !== '' && !$credentials['discovery_auth_status'] && \InSpace\NovaCraft\ReadyWake::pending($wake)) {
                         $process = proc_open([PHP_BINARY,__FILE__,'--consume-ready'],[], $pipes,$root);
                         if (is_resource($process)) { proc_close($process); }
                         sleep(30);
@@ -161,7 +161,7 @@ try {
         }
     };
     if ($worker) {
-        $run = fn () => \InSpace\NovaCraft\DeliveryWorker::run($directory,$base,$site,$discover,$process);
+        $run = fn () => \InSpace\NovaCraft\DeliveryWorker::run($directory,$base,$site,$discover,$process,generation:$credentials['auth_generation'] ?? '');
         $result = $ready ? \InSpace\NovaCraft\ReadyWake::drain(\InSpace\NovaCraft\ReadyWake::path($directory,$base,$site),$run) : $run();
         echo json_encode($result,JSON_THROW_ON_ERROR).PHP_EOL;
         exit(empty($result['errors']) ? 0 : 1);

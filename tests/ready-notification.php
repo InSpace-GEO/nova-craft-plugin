@@ -83,6 +83,29 @@ try {
     checkReady((new ServiceReadError(503,gmdate(DATE_RFC7231,2200)))->retryAt(2100) === 2200);
     checkReady((new ServiceReadError(429,str_repeat('9',32)))->retryAt(2100) === PHP_INT_MAX);
     echo "Repeated signed wakes honored the service retry deadline and resumed at the saved cursor.\n";
+    foreach ([401,403] as $denied) {
+        $requests = 0;
+        $authorize = function ($cursor) use (&$requests,$denied) {
+            if (++$requests === 1) { throw new ServiceReadError($denied); }
+            checkReady($cursor === '2');
+            return json_encode(['items'=>[],'next_cursor'=>$cursor]);
+        };
+        $checkAccess = function () use ($directory,$key,$origin,$site,$authorize,$deliver) {
+            $credentials = Connection::inspection($directory,$key,['operation'=>'cliCredentials']);
+            return DeliveryWorker::run($directory,$origin,$site,$authorize,$deliver,generation:$credentials['auth_generation']);
+        };
+        checkReady($notify($body) === 202);
+        ReadyWake::drain($path,$checkAccess);
+        checkReady(Connection::handle($directory,$key,[])['discovery_auth_status'] === $denied);
+        checkReady($notify($body) === 202);
+        ReadyWake::drain($path,$checkAccess);
+        checkReady($requests === 1 && ReadyWake::pending($path));
+        $result = Connection::handle($directory,$key,['token'=>'']+$settings);
+        checkReady($result['resume_discovery'] && $result['discovery_auth_status'] === null);
+        ReadyWake::drain($path,$checkAccess);
+        checkReady($requests === 2 && !ReadyWake::pending($path));
+    }
+    echo "Denied discovery paused until connection save, then resumed with its original cursor.\n";
     echo "Ready authentication, disabled intake, durable retry, concurrent wake and idle discovery passed\n";
 } finally {
     $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($directory,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::CHILD_FIRST);

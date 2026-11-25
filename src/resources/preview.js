@@ -53,6 +53,11 @@ function setupConnection(shell) {
       panel.querySelector('[data-log-empty]').hidden = !!result.log?.length;
       panel.querySelector('[data-empty]').hidden = !!result.events.length;
       status.textContent = operation === 'save' ? 'Connection saved.' : operation === 'refresh' ? 'Delivery history refreshed.' : '';
+      if (result.discovery_auth_status) {
+        status.textContent = 'Delivery discovery paused (HTTP ' + result.discovery_auth_status + '). Check the website token and its delivery-read access, then save the connection to retry.';
+      } else if (result.resume_discovery) {
+        status.textContent = 'Connection saved. Retrying delivery discovery.';
+      }
     } catch (error) {
       status.textContent = error.message;
       refresh.disabled = !loaded;

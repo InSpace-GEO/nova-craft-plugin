@@ -7,6 +7,12 @@ use RuntimeException;
 
 final class Connection
 {
+    private static function authStatus(string $directory,array $state): ?int
+    {
+        require_once __DIR__.'/DeliveryWorker.php';
+        return DeliveryWorker::authenticationStatus($directory,$state['base_url'],$state['site_id'],$state['auth_generation'] ?? '');
+    }
+
     public static function handle(string $directory, string $key, array $input): array
     {
         if (!in_array($input['operation'] ?? 'read', ['read','save','refresh'], true)) {
@@ -77,6 +83,7 @@ final class Connection
             $state = ['base_url'=>'', 'site_id'=>'', 'token'=>'', 'webhook_secret'=>'', 'events'=>[]];
             if (is_file($file)) { $state = self::readState($file,$key); }
             $op = $input['operation'] ?? 'read';
+            $resumeDiscovery = false;
             if ($op === 'draft' || $op === 'deliverDraft') {
                 if ($input['origin'] !== $state['base_url'] || $input['site'] !== $state['site_id'] || !$state['token']) {
                     throw new RuntimeException('The owning site connection has changed.');
@@ -98,7 +105,8 @@ final class Connection
                 return TemplateSync::run($directory, $state, $input['scope'], $input['projection']);
             }
             if ($op === 'cliCredentials' && PHP_SAPI === 'cli') {
-                return ['base_url'=>$state['base_url'], 'site_id'=>$state['site_id'], 'token'=>$state['token'],'posting_user_id'=>$state['posting_user_id'] ?? ''];
+                return ['base_url'=>$state['base_url'], 'site_id'=>$state['site_id'], 'token'=>$state['token'],'posting_user_id'=>$state['posting_user_id'] ?? '',
+                    'auth_generation'=>$state['auth_generation'] ?? '', 'discovery_auth_status'=>self::authStatus($directory,$state)];
             }
             if ($op === 'cliLog' && PHP_SAPI === 'cli') {
                 if ($state['site_id'] !== $input['site_id'] || $state['base_url'] !== $input['base_url']) { return []; }
@@ -115,6 +123,8 @@ final class Connection
                     throw new InvalidArgumentException('Enter an HTTPS service origin and a valid website UUID.');
                 }
                 $changed = $url !== $state['base_url'] || $site !== $state['site_id'];
+                $resumeDiscovery = !$changed && self::authStatus($directory,$state) !== null;
+                if ($changed || $resumeDiscovery || ($input['token'] ?? '') !== '') { $state['auth_generation'] = bin2hex(random_bytes(16)); }
                 foreach (['token','webhook_secret'] as $field) {
                     $value = (string)($input[$field] ?? '');
                     if (strlen($value) > 4096 || preg_match('/[\x00-\x1f\x7f]/', $value)) { throw new InvalidArgumentException('Invalid credential.'); }
@@ -178,6 +188,7 @@ final class Connection
             }
             return ['base_url'=>$state['base_url'], 'site_id'=>$state['site_id'], 'has_token'=>$state['token'] !== '', 'posting_username'=>$state['posting_username'] ?? '',
                 'publication_mode'=>($state['allow_publish'] ?? false) ? 'delivery' : 'draft',
+                'discovery_auth_status'=>self::authStatus($directory,$state),'resume_discovery'=>$resumeDiscovery,
                 'more_history'=>$state['more_history'] ?? false, 'has_secret'=>$state['webhook_secret'] !== '', 'log'=>array_reverse($state['log'] ?? []), 'events'=>array_values($state['events'])];
         } finally {
             flock($lock, LOCK_UN);

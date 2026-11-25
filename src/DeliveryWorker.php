@@ -7,11 +7,24 @@ use Throwable;
 
 final class DeliveryWorker
 {
+    private static function queueDirectory(string $directory,string $origin,string $site): string
+    {
+        return $directory.'/workers/'.hash('sha256',json_encode([$origin,$site],JSON_THROW_ON_ERROR));
+    }
+
+    public static function authenticationStatus(string $directory,string $origin,string $site,string $generation): ?int
+    {
+        $file = self::queueDirectory($directory,$origin,$site).'/queue.json';
+        if (!is_file($file)) { return null; }
+        $retry = json_decode(file_get_contents($file),true)['discovery_retry'] ?? [];
+        return ($retry['generation'] ?? null) === $generation ? ($retry['auth_status'] ?? null) : null;
+    }
+
     /** Persist a whole discovery page before processing any item. The admin history uses a separate cursor. */
-    public static function run(string $directory, string $origin, string $site, callable $discover, callable $deliver, ?int $now = null): array
+    public static function run(string $directory, string $origin, string $site, callable $discover, callable $deliver, ?int $now = null, string $generation = ''): array
     {
         $now ??= time();
-        $root = $directory.'/workers/'.hash('sha256',json_encode([$origin,$site],JSON_THROW_ON_ERROR));
+        $root = self::queueDirectory($directory,$origin,$site);
         if (!is_dir($root) && !mkdir($root,0700,true) && !is_dir($root)) { throw new RuntimeException('Cannot open delivery queue.'); }
         $lock = fopen($root.'/lock','c');
         if (!$lock) { throw new RuntimeException('Cannot open worker lock.'); }
@@ -23,6 +36,14 @@ final class DeliveryWorker
                 throw new RuntimeException('Delivery queue checkpoint is invalid.');
             }
             $errors = [];
+            if (isset($state['discovery_retry']['auth_status'])) {
+                if ($state['discovery_retry']['generation'] === $generation) {
+                    return ['items'=>[],'next_cursor'=>$state['cursor'],'pending'=>count($state['pending']),
+                        'errors'=>['discovery'=>'Discovery access was denied. Check the token and save the NOVA connection to retry.']];
+                }
+                unset($state['discovery_retry']);
+                self::save($path,$state);
+            }
             if (($state['discovery_retry']['due'] ?? 0) > $now) {
                 $errors['discovery'] = 'Waiting to retry delivery discovery.';
             } else {
@@ -34,6 +55,11 @@ final class DeliveryWorker
                     $due = $now + min(300,15 * 2 ** ($failures-1));
                     if ($e instanceof ServiceReadError) { $due = max($due,$e->retryAt($now)); }
                     $state['discovery_retry'] = ['failures'=>$failures,'due'=>$due];
+                    if ($e instanceof ServiceReadError && in_array($e->getCode(),[401,403],true)) {
+                        $state['discovery_retry'] += ['auth_status'=>$e->getCode(),'generation'=>$generation];
+                        self::save($path,$state);
+                        return ['items'=>[],'next_cursor'=>$state['cursor'],'pending'=>count($state['pending']),'errors'=>$errors];
+                    }
                     self::save($path,$state);
                 }
             }
