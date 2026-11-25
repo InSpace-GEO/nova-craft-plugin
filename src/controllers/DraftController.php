@@ -38,8 +38,18 @@ final class DraftController extends Controller
         $this->requirePostRequest();
         $this->requireAdmin(false);
         try {
+            $input = Craft::$app->getRequest()->getBodyParams();
+            unset($input['posting_user_id']);
+            if (($input['operation'] ?? '') === 'save' && array_key_exists('posting_username',$input)) {
+                if (!is_string($input['posting_username'])) { throw new \InvalidArgumentException('Enter a Craft username.'); }
+                $name = trim($input['posting_username']);
+                $actor = $name === '' ? null : Craft::$app->getUsers()->getUserByUsernameOrEmail($name);
+                if ($name !== '' && (!$actor || $actor->getStatus() !== 'active')) { throw new \InvalidArgumentException('Choose an active Craft user.'); }
+                $input['posting_user_id'] = (string)$actor?->id;
+                $input['posting_username'] = (string)$actor?->username;
+            }
             $result = \InSpace\NovaCraft\Connection::handle(Craft::$app->getPath()->getStoragePath().'/nova-private',
-                Craft::$app->getConfig()->getGeneral()->securityKey, Craft::$app->getRequest()->getBodyParams());
+                Craft::$app->getConfig()->getGeneral()->securityKey, $input);
             return $this->asJson($result);
         } catch (\InvalidArgumentException|\RuntimeException $e) {
             Craft::$app->getResponse()->setStatusCode(422);

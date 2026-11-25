@@ -29,6 +29,7 @@ function setupConnection(shell) {
       if (operation !== 'refresh') {
         form.elements.base_url.value = result.base_url;
         form.elements.site_id.value = result.site_id;
+        form.elements.posting_username.value = result.posting_username || '';
         for (const [name, configured] of [['token',result.has_token], ['webhook_secret',result.has_secret]]) {
           form.elements[name].value = '';
           form.elements[name].placeholder = configured ? 'Configured · leave blank to keep' : 'Enter credential';

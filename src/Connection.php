@@ -27,11 +27,11 @@ final class Connection
         return $result['draft_id'];
     }
 
-    public static function deliverDraft(string $directory, string $key, string $origin, string $site, string $bytes, string $actor, string $attempt, string $etag): string
+    public static function deliverDraft(string $directory, string $key, string $origin, string $site, string $bytes, string $actor, string $attempt, string $etag, bool $webhook = false): string
     {
         if (PHP_SAPI !== 'cli') { throw new RuntimeException('Draft delivery requires the CLI worker.'); }
         $result = self::transact($directory,$key,['operation'=>'deliverDraft','origin'=>$origin,'site'=>$site,
-            'bytes'=>$bytes,'actor'=>$actor,'attempt'=>$attempt,'etag'=>$etag]);
+            'bytes'=>$bytes,'actor'=>$actor,'attempt'=>$attempt,'etag'=>$etag,'webhook'=>$webhook]);
         return $result['draft_id'];
     }
 
@@ -41,6 +41,26 @@ final class Connection
             throw new RuntimeException('Delivery inspection requires the CLI.');
         }
         return self::transact($directory, $key, $input);
+    }
+
+    private static function readState(string $file,string $key): array
+    {
+        $bytes = file_get_contents($file);
+        if (strlen($bytes) < SODIUM_CRYPTO_SECRETBOX_NONCEBYTES + SODIUM_CRYPTO_SECRETBOX_MACBYTES) {
+            throw new RuntimeException('Cannot read the saved connection.');
+        }
+        $plain = sodium_crypto_secretbox_open(substr($bytes, 24), substr($bytes, 0, 24), $key);
+        if ($plain === false) { throw new RuntimeException('Cannot decrypt the saved connection.'); }
+        return json_decode($plain, true, flags: JSON_THROW_ON_ERROR);
+    }
+
+    public static function acceptReady(string $directory,string $key,string $body,string $timestamp,string $signature): int
+    {
+        if (strlen($body) > 16384) { return 413; }
+        $file = $directory.'/connection.bin';
+        if ($key === '' || !is_file($file)) { return 401; }
+        $state = self::readState($file,hash_hkdf('sha256',$key,SODIUM_CRYPTO_SECRETBOX_KEYBYTES,'NOVA posting connection'));
+        return ReadyWake::accept($directory,$state,$body,$timestamp,$signature);
     }
 
     private static function transact(string $directory, string $key, array $input): array
@@ -55,19 +75,14 @@ final class Connection
             $file = "$directory/connection.bin";
             $key = hash_hkdf('sha256', $key, SODIUM_CRYPTO_SECRETBOX_KEYBYTES, 'NOVA posting connection');
             $state = ['base_url'=>'', 'site_id'=>'', 'token'=>'', 'webhook_secret'=>'', 'events'=>[]];
-            if (is_file($file)) {
-                $bytes = file_get_contents($file);
-                if (strlen($bytes) < SODIUM_CRYPTO_SECRETBOX_NONCEBYTES + SODIUM_CRYPTO_SECRETBOX_MACBYTES) {
-                    throw new RuntimeException('Cannot read the saved connection.');
-                }
-                $plain = sodium_crypto_secretbox_open(substr($bytes, 24), substr($bytes, 0, 24), $key);
-                if ($plain === false) { throw new RuntimeException('Cannot decrypt the saved connection.'); }
-                $state = json_decode($plain, true, flags: JSON_THROW_ON_ERROR);
-            }
+            if (is_file($file)) { $state = self::readState($file,$key); }
             $op = $input['operation'] ?? 'read';
             if ($op === 'draft' || $op === 'deliverDraft') {
                 if ($input['origin'] !== $state['base_url'] || $input['site'] !== $state['site_id'] || !$state['token']) {
                     throw new RuntimeException('The owning site connection has changed.');
+                }
+                if (($input['webhook'] ?? false) && ($state['posting_user_id'] ?? '') !== $input['actor']) {
+                    throw new RuntimeException('The posting user has changed.');
                 }
                 if ($op === 'deliverDraft') {
                     $snapshot = json_decode($input['bytes'],true,64,JSON_THROW_ON_ERROR);
@@ -82,7 +97,7 @@ final class Connection
                 return TemplateSync::run($directory, $state, $input['scope'], $input['projection']);
             }
             if ($op === 'cliCredentials' && PHP_SAPI === 'cli') {
-                return ['base_url'=>$state['base_url'], 'site_id'=>$state['site_id'], 'token'=>$state['token']];
+                return ['base_url'=>$state['base_url'], 'site_id'=>$state['site_id'], 'token'=>$state['token'],'posting_user_id'=>$state['posting_user_id'] ?? ''];
             }
             if ($op === 'cliLog' && PHP_SAPI === 'cli') {
                 if ($state['site_id'] !== $input['site_id'] || $state['base_url'] !== $input['base_url']) { return []; }
@@ -107,6 +122,11 @@ final class Connection
                 }
                 if ($state['token'] === '') { throw new InvalidArgumentException('Enter the website access token.'); }
                 if ($changed) { unset($state['history_cursor'], $state['more_history']); $state['events'] = []; $state['log'] = []; }
+                if ($changed) { unset($state['posting_user_id'],$state['posting_username']); }
+                if (array_key_exists('posting_user_id',$input)) {
+                    $state['posting_user_id'] = (string)$input['posting_user_id'];
+                    $state['posting_username'] = (string)($input['posting_username'] ?? '');
+                }
                 $state['base_url'] = $url;
                 $state['site_id'] = $site;
             } elseif ($op === 'refresh') {
@@ -150,7 +170,7 @@ final class Connection
                     }
                 } finally { if ($tmp && is_file($tmp)) { unlink($tmp); } }
             }
-            return ['base_url'=>$state['base_url'], 'site_id'=>$state['site_id'], 'has_token'=>$state['token'] !== '',
+            return ['base_url'=>$state['base_url'], 'site_id'=>$state['site_id'], 'has_token'=>$state['token'] !== '', 'posting_username'=>$state['posting_username'] ?? '',
                 'more_history'=>$state['more_history'] ?? false, 'has_secret'=>$state['webhook_secret'] !== '', 'log'=>array_reverse($state['log'] ?? []), 'events'=>array_values($state['events'])];
         } finally {
             flock($lock, LOCK_UN);
