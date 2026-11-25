@@ -38,7 +38,15 @@ try {
     check($omitted['omittedFields'] === ['body'] && !in_array('body', $omitted['mappedFields'], true), 'Omission must be distinct from mapping.');
     check(LayoutRules::handle($dir, $scope, 'body', ['contentType'=>'category'] + $read, $available)['rule']['purpose'] === 'omit', 'Omission must survive reload.');
     check(!isset(LayoutRules::handle($dir, $scope, 'required', $read, ['required'=>false])['purposes']['required']['omit']), 'Required fields cannot be omitted.');
-    echo "15 layout revision checks passed\n";
+    $project = ['operation'=>'project', 'name'=>'Category landing', 'contentType'=>'category'];
+    $projection = LayoutRules::handle($dir, $scope, 'body', $project, $available);
+    check($projection['omissions'] === ['body'] && array_values($projection['targets']) === ['meta_description','meta_title'], 'Omissions must remain local in the frozen native write map.');
+    $request = $projection['template'];
+    check($request['definition']['version'] === 3 && $request['mapping']['source_hints'][1]['source_fields'] === ['title'], 'Expected V3 SEO source hint.');
+    check($projection['targets'][$request['definition']['fields'][1]['id']] === 'meta_title', 'Delivery target must resolve to the exact native field.');
+    try { LayoutRules::handle($dir, $scope, 'body', $project, ['body'=>true]); throw new RuntimeException('Missing target accepted.'); }
+    catch (InvalidArgumentException $expected) {}
+    echo "19 layout revision and projection checks passed\n";
 } finally {
     foreach (glob($dir . '/*') as $scopeDirectory) {
         foreach (glob($scopeDirectory . '/*') as $file) { unlink($file); }

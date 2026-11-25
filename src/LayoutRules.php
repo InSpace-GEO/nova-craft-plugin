@@ -28,6 +28,48 @@ final class LayoutRules
         return $roles;
     }
 
+    /** Compile one saved scalar layout into the V3 request and its private native write map. */
+    private static function projection(array $layout, array $available, string $type, string $name): array
+    {
+        if (!$layout['revision'] || trim($name) === '' || mb_strlen($name) > 200) {
+            throw new InvalidArgumentException('Choose a saved layout and a template name.');
+        }
+        $destinations = $hints = $targets = $omissions = [];
+        $rules = $layout['fields'];
+        ksort($rules, SORT_STRING);
+        foreach ($rules as $handle => $rule) {
+            if (!array_key_exists($handle, $available)) {
+                throw new InvalidArgumentException('A saved destination no longer exists: ' . $handle);
+            }
+            $purpose = $rule['purpose'];
+            $roles = self::purposes($handle, $type, $available[$handle]);
+            if (!isset($roles[$purpose])) {
+                throw new InvalidArgumentException('Review the saved purpose for ' . $handle);
+            }
+            if ($purpose === 'omit') {
+                $omissions[] = $handle;
+                continue;
+            }
+            $id = 'field_' . hash('sha256', $handle);
+            $targets[$id] = $handle;
+            $destinations[] = ['id'=>$id, 'label'=>$handle, 'purpose'=>$rule['label'] ?? $roles[$purpose],
+                'value_type'=>'text', 'required'=>!$available[$handle], 'instructions'=>$rule['instructions']];
+            if (in_array($purpose, ['title','h1','meta_description','content','top_content','bottom_content','image_alt'], true)) {
+                $hints[] = ['field_id'=>$id, 'source_fields'=>[$purpose]];
+            }
+        }
+        if (!$destinations || count($destinations) > 500) {
+            throw new InvalidArgumentException('A synchronized layout needs between one and 500 mapped destinations.');
+        }
+        $template = ['name'=>trim($name), 'page_type'=>$type, 'enabled'=>true,
+            'definition'=>['version'=>3, 'instructions'=>['mode'=>'inherit','text'=>''], 'fields'=>$destinations,'groups'=>[]],
+            'mapping'=>['version'=>3, 'source_hints'=>$hints]];
+        if (strlen(json_encode($template, JSON_THROW_ON_ERROR)) > 262144) {
+            throw new InvalidArgumentException('This layout exceeds the posting-service template size limit.');
+        }
+        return ['revision'=>$layout['revision'], 'template'=>$template, 'targets'=>$targets, 'omissions'=>$omissions];
+    }
+
     /** A scope is a native design and locale/store binding supplied by the CMS. */
     public static function handle(string $directory, array $scope, string $field, array $input, ?array $available = null): array
     {
@@ -53,6 +95,9 @@ final class LayoutRules
             $layout = $versions ? json_decode(file_get_contents(end($versions)), true, 64, JSON_THROW_ON_ERROR)
                 : ['revision' => 0, 'fields' => []];
             $operation = $input['operation'] ?? '';
+            if ($operation === 'project') {
+                return self::projection($layout, $available, $type, (string)($input['name'] ?? ''));
+            }
             if ($operation === 'save' || $operation === 'saveLayout') {
                 if ((string)$layout['revision'] !== ($input['revision'] ?? null)) {
                     return ['conflict' => true, 'revision' => $layout['revision']];
