@@ -164,6 +164,50 @@ function setupRules(form) {
   function rule(handle) {
     return model.changes[handle] ?? model.fields[handle] ?? {purpose:'unmapped', instructions:''};
   }
+  const overview = form.querySelector('[data-field-overview]');
+  const search = overview.querySelector('[data-field-search]');
+  const filter = overview.querySelector('[data-field-filter]');
+  const results = overview.querySelector('[data-field-results]');
+  function renderOverview() {
+    if (!overview.open) return;
+    const query = search.value.trim().toLocaleLowerCase();
+    const rows = document.createDocumentFragment();
+    const moving = new Map(Object.entries(model?.repairs || {}).filter(([,target]) => target).map(([missing,target]) => [target,missing]));
+    for (const option of model ? field.options : []) {
+      const handle = option.value;
+      const source = moving.get(handle);
+      const current = source ? model.fields[source] : rule(handle);
+      const state = ['unmapped','omit'].includes(current.purpose) ? current.purpose : 'mapped';
+      if (filter.value && state !== filter.value) continue;
+      const label = option.textContent.trim();
+      const description = state === 'mapped'
+        ? 'Mapped · ' + (current.label || model.purposes[handle]?.[current.purpose] || current.purpose)
+        : state === 'omit' ? 'Omitted from new pages' : 'Keep existing content';
+      if (query && !(label+' '+handle+' '+description).toLocaleLowerCase().includes(query)) continue;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.handle = handle;
+      button.setAttribute('aria-pressed',String(handle === field.value));
+      const name = document.createElement('strong');
+      name.textContent = label;
+      const info = document.createElement('span');
+      info.textContent = source ? description + ' · Moving from ' + source : description;
+      button.append(name,info);
+      rows.append(button);
+    }
+    results.replaceChildren(rows);
+    overview.querySelector('[data-field-empty]').hidden = results.childElementCount > 0;
+  }
+  search.addEventListener('input',renderOverview);
+  filter.addEventListener('change',renderOverview);
+  overview.addEventListener('toggle',renderOverview);
+  results.addEventListener('click',event => {
+    const button = event.target.closest('button[data-handle]');
+    if (!button) return;
+    field.value = button.dataset.handle;
+    field.dispatchEvent(new Event('change'));
+    purpose.focus();
+  });
   function warnBeforeLeaving(event) {
     event.preventDefault();
     event.returnValue = '';
@@ -198,6 +242,7 @@ function setupRules(form) {
     label.closest('label').hidden = current.purpose !== 'custom';
     form.querySelector('[data-guidance]').hidden = ['unmapped', 'omit'].includes(current.purpose);
     if (current.purpose === 'custom') form.querySelector('[data-guidance]').open = true;
+    renderOverview();
   }
   function renderRepairs() {
     const group = form.querySelector('[data-missing-fields]');
@@ -225,6 +270,7 @@ function setupRules(form) {
         else model.repairs[handle] = select.value === 'remove' ? '' : select.value.slice(5);
         model.edited = true;
         updateLeaveWarning();
+        renderOverview();
         status.textContent = 'Unsaved layout changes.';
       };
       row.append(select);
@@ -254,6 +300,7 @@ function setupRules(form) {
         guidance.hidden = !enabled.checked;
         dirty(handle, {purpose:enabled.checked ? source : 'unmapped', instructions:text.value, required:rule(handle).required === true});
         if (field.value === handle) renderField();
+        else renderOverview();
       };
       enabled.onchange = update;
       text.oninput = update;
@@ -364,7 +411,7 @@ function setupRules(form) {
   required.onchange = purpose.onchange = edit;
   label.oninput = instructions.oninput = edit;
   field.addEventListener('change', renderField);
-  entry.addEventListener('change', () => { model = null; load(); });
+  entry.addEventListener('change', () => { model = null; search.value = ''; filter.value = ''; renderOverview(); load(); });
   form.addEventListener('nova-rules-open', () => load());
   save.onclick = () => load('saveLayout');
   const sync = form.querySelector('[data-sync-layout]');

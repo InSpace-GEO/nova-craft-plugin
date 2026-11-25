@@ -59,6 +59,13 @@
           </select></label>
           <div class="nova-rules">
           <fieldset data-rule-inputs disabled>
+            <details data-field-overview>
+              <summary>Field overview</summary>
+              <label>Search fields<input type="search" data-field-search autocomplete="off"></label>
+              <label>Show fields<select data-field-filter><option value="">All fields</option><option value="mapped">Mapped</option><option value="omit">Omitted</option><option value="unmapped">Keep existing content</option></select></label>
+              <div data-field-results></div>
+              <p data-field-empty role="status" hidden>No fields match this search.</p>
+            </details>
             <details data-missing-fields open hidden><summary>Missing destination fields</summary>
               <p>Choose a replacement or remove the rule, then save the layout before syncing.</p>
               <div data-repair-list></div>
