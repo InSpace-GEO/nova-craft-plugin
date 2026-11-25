@@ -50,14 +50,16 @@ final class DraftWriter
         } finally { if ($tmp && is_file($tmp)) { unlink($tmp); } }
     }
 
-    /** Create an unpublished entry for one verified snapshot. Never adopt an existing URL. */
-    public static function create(string $directory, array $delivery, array $plan, string $actorId): string
+    /** Create an entry for one verified snapshot. Never adopt an existing URL. */
+    public static function create(string $directory, array $delivery, array $plan, string $actorId, bool $allowPublish = false): string
     {
         foreach (['client_id','domain_id','url_id','content_item_id','content_item_version_id'] as $identity) {
             if (!DeliveryPage::decimalId($delivery[$identity] ?? null)) { throw new RuntimeException('Missing native delivery source identity.'); }
         }
+        $intent = PublicationPolicy::resolve($delivery,'draft');
+        $publish = $intent === 'publish' && $allowPublish;
         if (!is_int($delivery['version_number'] ?? null) || $delivery['version_number'] < 1
-            || isset($delivery['url_family']) || PublicationPolicy::resolve($delivery, 'draft') !== 'draft') {
+            || isset($delivery['url_family']) || (!$publish && $intent !== 'draft')) {
             throw new RuntimeException('This delivery requires another publication policy or has no source identity.');
         }
         [$siteId,$sectionId,$typeId,$exampleId] = $plan['scope'];
@@ -120,7 +122,8 @@ final class DraftWriter
                 if ($record['identity'] !== $identity) { throw new RuntimeException('This URL already belongs to another delivery.'); }
                 $existing = Entry::find()->uid($record['uid'])->siteId($siteId)->drafts(null)->status(null)->one();
                 if ($existing) {
-                    if (!$existing->getIsUnpublishedDraft() || $existing->uri !== $uri || $existing->typeId != $typeId
+                    $correctState = $publish ? $existing->getIsCanonical() && $existing->getStatus() === Entry::STATUS_LIVE : $existing->getIsUnpublishedDraft();
+                    if (!$correctState || $existing->uri !== $uri || $existing->typeId != $typeId
                         || $existing->sectionId != $sectionId || !$existing->canSave($actor)) { throw new RuntimeException('The retained draft requires review.'); }
                     if (empty($record['committed'])) { self::store($path,$record + ['committed'=>true]); }
                     return (string)$existing->id;
@@ -134,7 +137,7 @@ final class DraftWriter
                 throw new RuntimeException('The destination URL is already in use.');
             }
             self::store($path,$record);
-            $draft = Craft::$app->getDb()->transaction(function () use ($elements,$example,$attributes,$record,$uri,$actor,$captured) {
+            $draft = Craft::$app->getDb()->transaction(function () use ($elements,$example,$attributes,$record,$uri,$actor,$captured,$publish,$url) {
                 if ($captured) {
                     $draft = $example;
                     Craft::configure($draft,$attributes+['uid'=>$record['uid']]);
@@ -146,6 +149,25 @@ final class DraftWriter
                 }
                 if (!$draft->getIsUnpublishedDraft() || $draft->uri !== $uri || $draft->uid !== $record['uid'] || !$draft->canSave($actor)) {
                     throw new RuntimeException('Craft could not create the requested unpublished entry at the exact URI.');
+                }
+                if ($publish) {
+                    if (!$elements->canSave($draft,$actor) || !$elements->canSaveCanonical($draft,$actor)) {
+                        throw new RuntimeException('The posting user cannot publish entries in this section.');
+                    }
+                    $draft->setScenario(Entry::SCENARIO_LIVE);
+                    $draft->enabled = true;
+                    $draft->setEnabledForSite(true);
+                    $draft->postDate = \craft\helpers\DateTimeHelper::now();
+                    if (!$draft->validate()) { throw new RuntimeException('Craft validation failed for the live entry.'); }
+                    $published = Craft::$app->getDrafts()->applyDraft($draft);
+                    $draft = Entry::find()->id($published->id)->siteId($example->siteId)->one();
+                    if (!$draft || !$draft->getIsCanonical() || $draft->getStatus() !== Entry::STATUS_LIVE) {
+                        throw new RuntimeException('The published entry did not become live.');
+                    }
+                    if ($draft->uid !== $record['uid']) { throw new RuntimeException('Craft changed the published entry identity.'); }
+                    if (rtrim((string)$draft->getUrl(),'/') !== $url) {
+                        throw new RuntimeException('Craft could not publish the entry at the requested URL.');
+                    }
                 }
                 return $draft;
             });

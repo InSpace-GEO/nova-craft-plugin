@@ -72,8 +72,14 @@ try {
         throw new RuntimeException('The captured Craft entry lost its field data.');
     }
     echo "Craft captured title, text and Link settings survived example edit and deletion\n";
+    $publishedId = DraftWriter::create($dir,['publication_status'=>'publish','url'=>$delivery['url'].'-live']+$delivery,$plan,(string)$actor->id,true);
+    $live = Entry::find()->id($publishedId)->siteId($site->id)->one();
+    if (!$live || $live->getStatus() !== Entry::STATUS_LIVE || !$live->getIsCanonical() || $live->bodyHeading !== 'Lokale inspectie') {
+        throw new RuntimeException('Publishing from a live example did not create a live canonical entry.');
+    }
     echo "Craft native draft, field preservation, omission, actor, replay, URL collision and guest visibility passed\n";
 } finally {
+    if (isset($live) && $live && $live->slug === $slug.'-live') { Craft::$app->getElements()->deleteElement($live); }
     if (isset($frozen) && $frozen && $frozen->getIsUnpublishedDraft() && $frozen->slug === $slug.'-frozen') {
         Craft::$app->getElements()->deleteElement($frozen);
     }

@@ -9,16 +9,17 @@ use craft\elements\Entry;
 final class DraftDelivery
 {
     // Called under the owning connection lock. Retain the event before posting it so a lost response can be replayed.
-    public static function run(string $directory, array $connection, string $bytes, string $attempt, string $etag, string $actor, array $plan): string
+    public static function run(string $directory, array $connection, string $bytes, string $attempt, string $etag, string $actor, array $plan, bool $allowPublish = false): string
     {
         $snapshot = json_decode($bytes,true,64,JSON_THROW_ON_ERROR);
+        $intent = PublicationPolicy::resolve($snapshot,'draft');
         foreach (['client_id','domain_id','url_id','content_item_id','content_item_version_id'] as $key) {
             if (!DeliveryPage::decimalId($snapshot[$key] ?? null)) { throw new RuntimeException('Missing delivery source identity.'); }
         }
         if (!is_int($snapshot['version_number'] ?? null) || $snapshot['version_number'] < 1
             || !preg_match('/^[a-f0-9]{64}$/D',(string)($snapshot['source_sha256'] ?? ''))
             || ($snapshot['site_id'] ?? null) !== $connection['site_id'] || !self::isUuid($snapshot['id'] ?? null) || !self::isUuid($attempt)
-            || $etag !== '"'.hash('sha256',$bytes).'"' || PublicationPolicy::resolve($snapshot,'draft') !== 'draft'
+            || $etag !== '"'.hash('sha256',$bytes).'"' || !in_array($intent,['draft','publish'],true)
             || isset($snapshot['url_family'])) {
             throw new RuntimeException('Snapshot identity or publication intent is incompatible with draft delivery.');
         }
@@ -32,6 +33,7 @@ final class DraftDelivery
             if (($job['event']['delivery_etag'] ?? null) !== $etag || $job['actor'] !== $actor
                 || ($job['phase'] !== 'complete' && $job['bytes'] !== $bytes)) { throw new RuntimeException('Stored delivery or posting user differs from this attempt.'); }
         } else {
+            if ($intent === 'publish' && !$allowPublish) { throw new RuntimeException('This connection is limited to draft delivery.'); }
             $job = ['actor'=>$actor,'bytes'=>$bytes,'event'=>$identity + ['event_id'=>StringHelper::UUID(),'kind'=>'received_complete'],'phase'=>'receiving'];
             self::store($path,$job);
         }
@@ -41,10 +43,11 @@ final class DraftDelivery
             self::store($path,$job);
         }
         if ($job['phase'] === 'received') {
-            $id = DraftWriter::create($directory.'/drafts',$snapshot,$plan,$actor);
+            $id = DraftWriter::create($directory.'/drafts',$snapshot,$plan,$actor,$allowPublish);
             $draft = Entry::find()->id($id)->siteId($plan['scope'][0])->drafts(null)->status(null)->one();
             $url = $draft ? rtrim($draft->getSite()->getBaseUrl(),'/').'/'.$draft->uri : null;
-            if (!$draft || !$draft->getIsUnpublishedDraft() || $url !== rtrim($snapshot['url'],'/')) {
+            $live = $draft && $draft->getIsCanonical() && $draft->getStatus() === Entry::STATUS_LIVE;
+            if (!$draft || ($intent === 'publish' ? !$live : !$draft->getIsUnpublishedDraft()) || $url !== rtrim($snapshot['url'],'/')) {
                 throw new RuntimeException('Cannot verify the saved draft URL and status.');
             }
             foreach ($plan['values'] as $handle=>$value) {
@@ -61,7 +64,7 @@ final class DraftDelivery
             $job['draft_id'] = $id;
             $job['event'] = $identity + ['event_id'=>StringHelper::UUID(),'kind'=>'publication_succeeded',
                 'published_at'=>$at,'publication_ref'=>'craft:entry:'.$id,
-                'publication'=>['url'=>$url,'url_status'=>'provisional','cms_status'=>'draft','observed_at'=>$at,
+                'publication'=>['url'=>$url,'url_status'=>$live ? 'final' : 'provisional','cms_status'=>$live ? 'live' : 'draft','observed_at'=>$at,
                     'native'=>['system'=>'craft','type'=>'entry','id'=>$id]]];
             $job['phase'] = 'reporting';
             self::store($path,$job);

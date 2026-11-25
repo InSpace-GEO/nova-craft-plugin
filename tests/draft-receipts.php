@@ -120,8 +120,28 @@ try {
         }
     }
     echo "Two worker command invocations discovered, wrote and acknowledged one Craft draft.\n";
+    $publish = ['id'=>'00000000-0000-4000-8000-000000000088','url'=>rtrim($example->getSite()->getBaseUrl(),'/').'/'.$uri.'-public','publication_status'=>'publish']+$delivery;
+    $publicBytes = json_encode($publish,JSON_THROW_ON_ERROR);
+    $publicRun = fn () => \InSpace\NovaCraft\Connection::deliverDraft($dir,$key,$origin,$site,$publicBytes,(string)$actor->id,$attempt,'"'.hash('sha256',$publicBytes).'"',true);
+    $settings = ['operation'=>'save','base_url'=>$origin,'site_id'=>$site,'posting_user_id'=>(string)$actor->id];
+    \InSpace\NovaCraft\Connection::handle($dir,$key,$settings);
+    try { $publicRun(); throw new LogicException('Draft-only connection accepted a public entry.'); }
+    catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'limited to draft')) { throw $e; } }
+    \InSpace\NovaCraft\Connection::handle($dir,$key,$settings+['publication_mode'=>'delivery']);
+    $publicId = $publicRun();
+    $live = Entry::find()->id($publicId)->siteId($example->siteId)->one();
+    $guest = file_get_contents('http://127.0.0.1/'.$uri.'-public',false,stream_context_create(['http'=>['header'=>"Host: localhost:18751\r\n",'follow_location'=>0]]));
+    $history = json_decode(file_get_contents($dir.'/history'),true,flags:JSON_THROW_ON_ERROR);
+    $publication = end($history)['publication'];
+    if (!$live || !$live->getIsCanonical() || $live->getStatus() !== Entry::STATUS_LIVE || !str_contains($guest,'Lokale inspectie')
+        || $publication['cms_status'] !== 'live' || $publication['url_status'] !== 'final' || $publication['url'] !== $publish['url'] || $publicRun() !== $publicId) {
+        throw new RuntimeException('Public Craft entry, guest URL, receipt or replay mismatch.');
+    }
+    echo "Public entry, mapped guest page, final receipt and replay passed.\n";
     echo "Receipt retries replayed both events around one verified native draft.\n";
 } finally {
+    $live = Entry::find()->uri($uri.'-public')->siteId($example->siteId)->status(null)->one();
+    if ($live && $live->slug === $slug.'-public') { Craft::$app->getElements()->deleteElement($live); }
     proc_terminate($service);
     proc_close($service);
     $draft = Entry::find()->uri($uri)->siteId($example->siteId)->drafts(null)->status(null)->one();

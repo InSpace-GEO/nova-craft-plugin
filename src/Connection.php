@@ -87,7 +87,8 @@ final class Connection
                 if ($op === 'deliverDraft') {
                     $snapshot = json_decode($input['bytes'],true,64,JSON_THROW_ON_ERROR);
                     $plan = DeliveryPlan::resolve($directory,$state['base_url'],$state['site_id'],$snapshot);
-                    return ['draft_id'=>DraftDelivery::run($directory,$state,$input['bytes'],$input['attempt'],$input['etag'],$input['actor'],$plan)];
+                    return ['draft_id'=>DraftDelivery::run($directory,$state,$input['bytes'],$input['attempt'],$input['etag'],$input['actor'],$plan,
+                        $input['webhook'] && ($state['allow_publish'] ?? false))];
                 }
                 $plan = DeliveryPlan::resolve($directory,$state['base_url'],$state['site_id'],$input['snapshot']);
                 return ['draft_id'=>DraftWriter::create($directory.'/drafts',$input['snapshot'],$plan,$input['actor'])];
@@ -123,6 +124,11 @@ final class Connection
                 if ($state['token'] === '') { throw new InvalidArgumentException('Enter the website access token.'); }
                 if ($changed) { unset($state['history_cursor'], $state['more_history']); $state['events'] = []; $state['log'] = []; }
                 if ($changed) { unset($state['posting_user_id'],$state['posting_username']); }
+                if ($changed || isset($input['publication_mode'])) {
+                    $mode = $input['publication_mode'] ?? 'draft';
+                    if (!in_array($mode,['draft','delivery'],true)) { throw new InvalidArgumentException('Select a publication mode.'); }
+                    $state['allow_publish'] = $mode === 'delivery';
+                }
                 if (array_key_exists('posting_user_id',$input)) {
                     $state['posting_user_id'] = (string)$input['posting_user_id'];
                     $state['posting_username'] = (string)($input['posting_username'] ?? '');
@@ -171,6 +177,7 @@ final class Connection
                 } finally { if ($tmp && is_file($tmp)) { unlink($tmp); } }
             }
             return ['base_url'=>$state['base_url'], 'site_id'=>$state['site_id'], 'has_token'=>$state['token'] !== '', 'posting_username'=>$state['posting_username'] ?? '',
+                'publication_mode'=>($state['allow_publish'] ?? false) ? 'delivery' : 'draft',
                 'more_history'=>$state['more_history'] ?? false, 'has_secret'=>$state['webhook_secret'] !== '', 'log'=>array_reverse($state['log'] ?? []), 'events'=>array_values($state['events'])];
         } finally {
             flock($lock, LOCK_UN);
