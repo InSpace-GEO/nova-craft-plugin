@@ -81,6 +81,19 @@ try {
     LayoutRules::handle($dir,$legacyScope,'seoTitle',['purpose'=>'content']+$save,$inventory);
     $legacy = LayoutRules::handle($dir,$legacyScope,'seoTitle',$request,$inventory)['template'];
     check($legacy['definition']['fields'][0]['purpose'] === 'Rich text' && $legacy['mapping']['source_hints'][0]['source_fields'] === ['content'], 'Legacy SEO binding changed.');
+    $sourceA = ['local-design','example-a'];
+    $sourceB = ['local-design','example-b'];
+    $design = fn ($source,$input) => LayoutRules::handle($dir,$source,'heading',$input,null,shareDesign:true);
+    check($design($sourceA,$save)['revision'] === 1,'First destination revision missing.');
+    $secondExample = $design($sourceB,$read);
+    check($secondExample['differentExample'] && $secondExample['rule']['purpose'] === 'h1','Second example lost the destination rules.');
+    try { $design($sourceB,['revision'=>'1']+$save); throw new LogicException('Example replaced without confirmation.'); }
+    catch (InvalidArgumentException $expected) {}
+    $confirmed = $design($sourceB,['revision'=>'1','replaceExample'=>'1']+$save);
+    check(!$confirmed['differentExample'] && $confirmed['revision'] === 2,'Example replacement did not advance the shared revision.');
+    check($design($sourceA,['revision'=>'1']+$save)['conflict'] === true,'Stale example overwrote replacement.');
+    check($design(['other-design','example-a'],$read)['revision'] === 0,'Rules leaked to another destination.');
+    check($design($scope,$read)['revision'] === LayoutRules::handle($dir,$scope,'heading',$read)['revision'],'Legacy example history lost.');
     echo "Layout revision, missing-field repair and projection checks passed\n";
 } finally {
     foreach (glob($dir . '/*') as $scopeDirectory) {

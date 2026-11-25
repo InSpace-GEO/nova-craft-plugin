@@ -70,7 +70,7 @@ final class TemplateSync
         $owner = hash('sha256', json_encode([$connection['base_url'], $connection['site_id']], JSON_THROW_ON_ERROR));
         $dir = "$root/templates/$owner";
         if (!is_dir($dir) && !mkdir($dir, 0700, true) && !is_dir($dir)) { throw new RuntimeException('Cannot create template storage.'); }
-        $file = $dir.'/layout-'.hash('sha256', json_encode([$scope,$type], JSON_THROW_ON_ERROR)).'.json';
+        $file = $dir.'/layout-'.hash('sha256', json_encode([$projection['design'] ?? $scope,$type], JSON_THROW_ON_ERROR)).'.json';
         $local = is_file($file) ? json_decode(file_get_contents($file), true, flags: JSON_THROW_ON_ERROR) : [];
         if (($local['layout_revision'] ?? 0) > $projection['revision']) {
             throw new RuntimeException('A newer local layout revision was already synchronized.');
@@ -102,7 +102,8 @@ final class TemplateSync
                 if (!$matches || ($local['pending'] ?? null) !== $projection || $remote['revision'] !== $local['revision'] + 1) {
                     throw new RuntimeException('The remote template changed. Review it before synchronizing.');
                 }
-            } elseif (!$matches || ($local['omissions'] ?? []) !== $projection['omissions']) {
+            } elseif (!$matches || ($local['omissions'] ?? []) !== $projection['omissions']
+                || (isset($projection['design']) && ($local['source'] ?? null) !== $scope)) {
                 self::store($file, array_merge($local, ['pending'=>$projection]));
                 [$remote] = self::request($connection, 'PUT', '/templates/'.$id, $input, $tag);
                 if ($remote['revision'] !== $local['revision'] + 1) { throw new RuntimeException('Unexpected template update revision.'); }
@@ -121,7 +122,7 @@ final class TemplateSync
                 throw new RuntimeException('This remote revision already identifies a different native layout.');
             }
         } else { self::store($frozen, $authority); }
-        self::store($file, ['id'=>$id,'revision'=>$remote['revision'],'layout_revision'=>$projection['revision'],'omissions'=>$projection['omissions']]);
+        self::store($file, ['id'=>$id,'revision'=>$remote['revision'],'layout_revision'=>$projection['revision'],'omissions'=>$projection['omissions'],'source'=>$scope]);
         if ($selected === null) {
             $settings['defaults'][$type] = $id;
             $change = ['defaults'=>$settings['defaults']];

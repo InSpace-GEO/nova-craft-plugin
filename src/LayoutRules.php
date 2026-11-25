@@ -93,14 +93,22 @@ final class LayoutRules
     }
 
     /** A scope is a native design and locale/store binding supplied by the CMS. */
-    public static function handle(string $directory, array $scope, string $field, array $input, ?array $available = null, array $valueTypes = []): array
+    public static function handle(string $directory, array $scope, string $field, array $input, ?array $available = null, array $valueTypes = [], bool $shareDesign = false): array
     {
         $available ??= [$field => true];
         $type = $input['contentType'] ?? null;
         if (!in_array($type, ['service', 'informative', 'category'], true)) {
             throw new InvalidArgumentException('Choose a NOVA content type.');
         }
-        $directory .= '/' . hash('sha256', json_encode([$scope, $type], JSON_THROW_ON_ERROR));
+        $legacy = $directory.'/'.hash('sha256',json_encode([$scope,$type],JSON_THROW_ON_ERROR));
+        $design = null;
+        // Existing example-specific histories and their remote template IDs retain their original ownership.
+        if ($shareDesign && !glob($legacy.'/revision-*.json')) {
+            $design = ['destination', ...array_slice($scope,0,-1)];
+            $directory .= '/'.hash('sha256',json_encode([$design,$type],JSON_THROW_ON_ERROR));
+        } else {
+            $directory = $legacy;
+        }
         if (!is_dir($directory) && !mkdir($directory, 0700, true) && !is_dir($directory)) {
             throw new RuntimeException('Could not create the local layout directory.');
         }
@@ -117,12 +125,18 @@ final class LayoutRules
             $layout = $versions ? json_decode(file_get_contents(end($versions)), true, 64, JSON_THROW_ON_ERROR)
                 : ['revision' => 0, 'fields' => []];
             $operation = $input['operation'] ?? '';
+            $switchExample = $design !== null && isset($layout['source']) && $layout['source'] !== $scope;
             if ($operation === 'project') {
-                return self::projection($layout, $available, $type, (string)($input['name'] ?? ''),$valueTypes);
+                if ($switchExample) { throw new InvalidArgumentException('Save this example as the design before synchronizing.'); }
+                $projection = self::projection($layout, $available, $type, (string)($input['name'] ?? ''),$valueTypes);
+                return $design === null ? $projection : $projection + ['design'=>$design,'source'=>$scope];
             }
             if ($operation === 'save' || $operation === 'saveLayout') {
                 if ((string)$layout['revision'] !== ($input['revision'] ?? null)) {
                     return ['conflict' => true, 'revision' => $layout['revision']];
+                }
+                if ($switchExample && ($input['replaceExample'] ?? null) !== '1') {
+                    throw new InvalidArgumentException('Confirm the new example before replacing the saved design.');
                 }
                 $changes = [$field => $input];
                 if ($operation === 'saveLayout') {
@@ -182,8 +196,9 @@ final class LayoutRules
                     }
                     $next[$handle] = $rule;
                 }
-                if ($next !== $layout['fields'] || ($operation === 'saveLayout' && $layout['revision'] === 0)) {
+                if ($switchExample || $next !== $layout['fields'] || ($operation === 'saveLayout' && $layout['revision'] === 0)) {
                     $layout['fields'] = $next;
+                    if ($design !== null) { $layout['source'] = $scope; }
                     ++$layout['revision'];
                     $file = sprintf('%s/revision-%012d.json', $directory, $layout['revision']);
                     $temp = tempnam($directory, 'pending-');
@@ -199,7 +214,7 @@ final class LayoutRules
             } elseif (($input['operation'] ?? '') !== 'read') {
                 throw new InvalidArgumentException('Unknown layout operation.');
             }
-            return ['revision' => $layout['revision'], 'rule' => $layout['fields'][$field] ?? null, 'mappedFields' => array_keys(array_filter($layout['fields'], fn ($rule) => $rule['purpose'] !== 'omit')),
+            return ['differentExample'=>$switchExample && $layout['source'] !== $scope, 'revision' => $layout['revision'], 'rule' => $layout['fields'][$field] ?? null, 'mappedFields' => array_keys(array_filter($layout['fields'], fn ($rule) => $rule['purpose'] !== 'omit')),
                 'omittedFields' => array_keys(array_filter($layout['fields'], fn ($rule) => $rule['purpose'] === 'omit')),
                 'requiredFields' => array_keys(array_filter($available,fn ($optional) => !$optional)),
                 'fields' => $layout['fields'], 'purposes' => array_combine(array_keys($available),

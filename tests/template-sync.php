@@ -34,12 +34,15 @@ try {
     $project = ['operation'=>'project','name'=>'Example service'] + $rules;
     $projection = LayoutRules::handle("$dir/layouts",$scope,'intro',$project);
     $sync = fn ($value) => Connection::syncLayout($dir,$key,$scope,$value);
+    $design = ['destination','demo'];
+    $projection += ['design'=>$design,'source'=>$scope];
     $first = $sync($projection);
     checked($first['template_revision'] === 1 && $first === $sync($projection));
     $state = json_decode(file_get_contents($file),true);
     checked($state['settings'] === ['defaults'=>['informative'=>$other,'service'=>$first['template_id']],'routes'=>[$route],'revision'=>4]);
     LayoutRules::handle("$dir/layouts",$scope,'intro',['revision'=>'1','required'=>true,'instructions'=>'Use the local service name.']+$rules);
     $updated = LayoutRules::handle("$dir/layouts",$scope,'intro',$project);
+    $updated += ['design'=>$design,'source'=>$scope];
     checked($sync($updated)['template_revision'] === 2);
     try { $sync($projection); throw new LogicException('Older layout overwrote a newer synchronized layout'); }
     catch (RuntimeException $e) { checked(str_contains($e->getMessage(),'newer local layout')); }
@@ -64,6 +67,7 @@ try {
     $available = ['intro'=>true,$link=>true];
     LayoutRules::handle("$dir/layouts",$scope,$link,['revision'=>'2','purpose'=>'link_url']+$rules,$available,[$link=>'url']);
     $urlProjection = LayoutRules::handle("$dir/layouts",$scope,$link,$project,$available,[$link=>'url']);
+    $urlProjection += ['design'=>$design,'source'=>$scope];
     $latest = $sync($urlProjection);
     $config = $delivery['configuration'];
     $config['revision'] = $latest['template_revision'];
@@ -76,10 +80,18 @@ try {
     $urlDelivery['content'][$urlId] = 'javascript:void(0)';
     try { $resolve($urlDelivery); throw new LogicException('Unsafe URL accepted'); }
     catch (RuntimeException $e) { checked(str_contains($e->getMessage(),'Invalid value')); }
+    $replacement = ['demo','second-example'];
+    $newProjection = ['source'=>$replacement,'revision'=>$urlProjection['revision']+1]+$urlProjection;
+    $newDefault = Connection::syncLayout($dir,$key,$replacement,$newProjection);
+    checked($newDefault['template_id'] === $latest['template_id'] && $newDefault['template_revision'] === $latest['template_revision']+1);
+    checked($resolve($delivery)['scope'] === $scope);
+    $urlDelivery['configuration']['revision'] = $newDefault['template_revision'];
+    $urlDelivery['content'][$urlId] = 'https://example.org/test';
+    checked($resolve($urlDelivery)['scope'] === $replacement);
     $state = json_decode(file_get_contents($file),true);
     $state['template']['revision']++;
     file_put_contents($file,json_encode($state));
-    try { $sync($urlProjection); throw new LogicException('An outside edit was accepted'); }
+    try { Connection::syncLayout($dir,$key,$replacement,$newProjection); throw new LogicException('An outside edit was accepted'); }
     catch (RuntimeException $e) { checked(str_contains($e->getMessage(),'remote template changed')); }
     echo "Template creation, default routing, repeat sync, updates, frozen revisions and conflict checks passed\n";
 } finally {

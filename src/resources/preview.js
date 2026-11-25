@@ -321,7 +321,7 @@ function setupRules(form) {
   async function load(operation = 'read') {
     if (!entry.value || shell.dataset.step !== '3') return;
     const identity = scope();
-    if (operation === 'read' && edits.has(identity)) {
+    if (operation === 'read' && edits.has(identity) && (edits.get(identity).busy || Object.keys(edits.get(identity).changes).length || Object.keys(edits.get(identity).repairs).length)) {
       ticket++;
       active = identity;
       model = edits.get(identity);
@@ -350,6 +350,10 @@ function setupRules(form) {
         }
       }
       data.set('revision', String(previous.revision));
+      if (previous.differentExample) {
+        if (!window.confirm('Use this example for the saved design? Existing field rules and earlier revisions will be kept.')) return;
+        data.set('replaceExample','1');
+      }
       data.set('changes', JSON.stringify(previous.changes));
       data.set('repairs', JSON.stringify(previous.repairs));
     }
@@ -378,7 +382,7 @@ function setupRules(form) {
         throw new Error(reason);
       }
       if (!Number.isInteger(result.revision) || !result.purposes || !result.fields) throw new Error();
-      const next = {revision:result.revision, purposes:result.purposes, requiredFields:result.requiredFields || [], fields:result.fields, previewValues:result.previewValues, changes:Object.create(null), repairs:Object.create(null)};
+      const next = {differentExample:result.differentExample, revision:result.revision, purposes:result.purposes, requiredFields:result.requiredFields || [], fields:result.fields, previewValues:result.previewValues, changes:Object.create(null), repairs:Object.create(null)};
       if (!result.revision) {
         for (const handle of Object.keys(result.purposes)) {
           const source = seoSource(handle);
@@ -395,7 +399,7 @@ function setupRules(form) {
       renderSeo();
       renderRepairs();
       save.disabled = false;
-      status.textContent = result.revision ? 'Saved layout · Revision ' + result.revision : 'New layout.';
+      status.textContent = result.differentExample ? 'These rules belong to this destination. Save to use the selected example for future deliveries.' : result.revision ? 'Saved layout · Revision ' + result.revision : 'New layout.';
     } catch (error) {
       if (active === identity && (seq === ticket || previous?.busy)) {
         status.textContent = error.message || 'Could not load or save the layout. Retry or check your access.';
@@ -417,7 +421,7 @@ function setupRules(form) {
   save.onclick = () => load('saveLayout');
   const sync = form.querySelector('[data-sync-layout]');
   sync.onclick = async () => {
-    if (!model?.revision || model.conflict || model.busy || Object.keys(model.changes).length || Object.keys(model.repairs).length) {
+    if (!model?.revision || model.differentExample || model.conflict || model.busy || Object.keys(model.changes).length || Object.keys(model.repairs).length) {
       status.textContent = 'Save this layout before synchronizing it.';
       return;
     }

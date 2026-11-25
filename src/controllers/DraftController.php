@@ -75,13 +75,13 @@ final class DraftController extends Controller
             if (($input['operation'] ?? '') === 'sync') {
                 $scope = [$entry->siteId, $entry->sectionId, $entry->typeId, $entry->id];
                 $projection = LayoutRules::handle(Craft::$app->getPath()->getStoragePath().'/nova-layouts', $scope, $handle,
-                    ['operation'=>'project','name'=>$entry->title,'contentType'=>$input['contentType'] ?? null], $available, $valueTypes);
+                    ['operation'=>'project','name'=>$entry->title,'contentType'=>$input['contentType'] ?? null], $available, $valueTypes, true);
                 if ((string)$projection['revision'] !== ($input['revision'] ?? null)) { throw new \RuntimeException('Reload the newer saved layout.'); }
                 return $this->asJson(\InSpace\NovaCraft\Connection::syncLayout(Craft::$app->getPath()->getStoragePath().'/nova-private',
                     Craft::$app->getConfig()->getGeneral()->securityKey, $scope, $projection));
             }
             $layout = LayoutRules::handle(Craft::$app->getPath()->getStoragePath() . '/nova-layouts',
-                [$entry->siteId, $entry->sectionId, $entry->typeId, $entry->id], $handle, Craft::$app->getRequest()->getBodyParams(), $available, $valueTypes);
+                [$entry->siteId, $entry->sectionId, $entry->typeId, $entry->id], $handle, Craft::$app->getRequest()->getBodyParams(), $available, $valueTypes, true);
             $samples = [];
             foreach (array_keys($available) as $handle) {
                 $value = $handle === 'title' ? $entry->title : $entry->getFieldValue($handle);
