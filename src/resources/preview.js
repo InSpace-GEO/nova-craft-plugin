@@ -36,6 +36,7 @@ function setupConnection(shell) {
       }
       loaded = true;
       refresh.disabled = !result.has_token;
+      refresh.textContent = result.more_history ? 'Load more deliveries' : 'Refresh deliveries';
       history.replaceChildren();
       for (const event of result.events.sort((a,b) => b.created_at.localeCompare(a.created_at))) {
         const row = history.insertRow();

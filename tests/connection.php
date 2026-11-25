@@ -1,6 +1,7 @@
 <?php
 use InSpace\NovaCraft\Connection;
 require __DIR__.'/../src/Connection.php';
+require __DIR__.'/../src/DeliveryPage.php';
 $dir = sys_get_temp_dir().'/nova-connection-'.bin2hex(random_bytes(12));
 $key = random_bytes(32);
 $save = ['operation'=>'save','base_url'=>'https://posting.example.test','site_id'=>'aaaabbbb-2222-4333-8444-555566667777',
@@ -26,6 +27,8 @@ try {
         verify(count($history['events']) === 1 && $history['events'][0]['version'] === '27');
         verify(Connection::handle($dir,$key,[])['events'] === $history['events']);
         verify($history['log'] === []);
+        $second = Connection::handle($dir,$key,['operation'=>'refresh']);
+        verify($second['events'] === $history['events'] && !$second['more_history']);
     }
     echo "Connection storage and inspection log checks passed\n";
 } finally {

@@ -13,6 +13,8 @@ $path = "/v1/sites/$site/deliveries";
 header('Content-Type: application/json');
 if ($_SERVER['REQUEST_URI'] === "$path?limit=100") {
     echo json_encode(['items' => [$item], 'next_cursor' => '1']);
+} elseif ($_SERVER['REQUEST_URI'] === "$path?limit=100&cursor=1") {
+    echo json_encode(['items' => [], 'next_cursor' => '1']);
 } elseif ($_SERVER['REQUEST_URI'] === "$path/$id") {
     $bytes = json_encode($item + ['site_id' => $site]);
     header('X-Nova-Attempt-Id: 00000000-0000-4000-8000-000000000003');

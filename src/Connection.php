@@ -70,12 +70,14 @@ final class Connection
                     if ($value !== '') { $state[$field] = $value; }
                 }
                 if ($state['token'] === '') { throw new InvalidArgumentException('Enter the website access token.'); }
-                if ($changed) { $state['events'] = []; $state['log'] = []; }
+                if ($changed) { unset($state['history_cursor'], $state['more_history']); $state['events'] = []; $state['log'] = []; }
                 $state['base_url'] = $url;
                 $state['site_id'] = $site;
             } elseif ($op === 'refresh') {
                 if (!$state['token']) { throw new InvalidArgumentException('Save the connection first.'); }
                 $url = $state['base_url'].'/v1/sites/'.$state['site_id'].'/deliveries?limit=100';
+                $cursor = $state['history_cursor'] ?? null;
+                if ($cursor !== null) { $url .= '&cursor='.rawurlencode($cursor); }
                 $http = curl_init($url);
                 $body = '';
                 curl_setopt_array($http, [CURLOPT_HTTPHEADER=>['Accept: application/json','Authorization: Bearer '.$state['token']],
@@ -87,15 +89,15 @@ final class Connection
                     }]);
                 $ok = curl_exec($http);
                 $status = curl_getinfo($http, CURLINFO_RESPONSE_CODE);
-                $page = $ok && $status === 200 ? json_decode($body, true) : null;
-                if (!is_array($page['items'] ?? null) || !array_is_list($page['items']) || count($page['items']) > 100) {
+                if (!$ok || $status !== 200) {
                     throw new RuntimeException($status ? "Delivery lookup failed (HTTP $status)." : 'Could not reach posting-service.');
                 }
+                $page = DeliveryPage::parse($body, $cursor);
+                $state['history_cursor'] = $page['next_cursor'];
+                $state['more_history'] = count($page['items']) === 100;
                 foreach ($page['items'] as $item) {
-                    $id = $item['id'] ?? '';
-                    if (!is_string($id) || !preg_match('/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/iD', $id)) {
-                        throw new RuntimeException('Unexpected delivery response.');
-                    }
+                    $id = $item['id'];
+                    unset($state['events'][$id]);
                     $state['events'][$id] = ['id'=>$id, 'created_at'=>(string)($item['created_at'] ?? ''), 'version'=>(string)($item['content_item_version_id'] ?? '')];
                 }
                 $state['events'] = array_slice($state['events'], -250, null, true);
@@ -113,7 +115,7 @@ final class Connection
                 } finally { if ($tmp && is_file($tmp)) { unlink($tmp); } }
             }
             return ['base_url'=>$state['base_url'], 'site_id'=>$state['site_id'], 'has_token'=>$state['token'] !== '',
-                'has_secret'=>$state['webhook_secret'] !== '', 'log'=>array_reverse($state['log'] ?? []), 'events'=>array_values($state['events'])];
+                'more_history'=>$state['more_history'] ?? false, 'has_secret'=>$state['webhook_secret'] !== '', 'log'=>array_reverse($state['log'] ?? []), 'events'=>array_values($state['events'])];
         } finally {
             flock($lock, LOCK_UN);
             fclose($lock);

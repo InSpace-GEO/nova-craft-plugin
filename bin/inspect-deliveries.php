@@ -77,11 +77,14 @@ try {
         throw new RuntimeException('Configure NOVA_SERVICE_URL, NOVA_SITE_ID and NOVA_SITE_TOKEN.');
     }
     $path = "$base/v1/sites/$site/deliveries";
-    [$raw] = readService($path . '?limit=100', $token);
-    $page = json_decode($raw, true, 64, JSON_THROW_ON_ERROR);
-    if (!is_array($page['items'] ?? null) || !array_is_list($page['items']) || count($page['items']) > 100 || !array_key_exists('next_cursor', $page)) {
-        throw new RuntimeException('Invalid discovery page.');
+    require_once __DIR__.'/../src/DeliveryPage.php';
+    $cursor = getenv('NOVA_DISCOVERY_CURSOR');
+    $cursor = $cursor === false || $cursor === '' ? null : $cursor;
+    if ($cursor !== null && !\InSpace\NovaCraft\DeliveryPage::decimalId($cursor)) {
+        throw new RuntimeException('Invalid NOVA_DISCOVERY_CURSOR.');
     }
+    [$raw] = readService($path . '?limit=100' . ($cursor === null ? '' : '&cursor='.rawurlencode($cursor)), $token);
+    $page = \InSpace\NovaCraft\DeliveryPage::parse($raw, $cursor);
     $result = [];
     foreach ($page['items'] as $item) {
         $id = $item['id'] ?? null;
