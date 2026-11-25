@@ -240,6 +240,7 @@ function setupRules(form) {
       ticket++;
       active = identity;
       model = edits.get(identity);
+      form.dispatchEvent(new CustomEvent('nova-preview-values', {detail:model.previewValues}));
       renderField();
       renderSeo();
       save.disabled = Boolean(model.conflict || model.busy);
@@ -290,7 +291,7 @@ function setupRules(form) {
         throw new Error(reason);
       }
       if (!Number.isInteger(result.revision) || !result.purposes || !result.fields) throw new Error();
-      const next = {revision:result.revision, purposes:result.purposes, fields:result.fields, changes:Object.create(null)};
+      const next = {revision:result.revision, purposes:result.purposes, fields:result.fields, previewValues:result.previewValues, changes:Object.create(null)};
       if (!result.revision) {
         for (const handle of Object.keys(result.purposes)) {
           const source = seoSource(handle);
@@ -302,6 +303,7 @@ function setupRules(form) {
       updateLeaveWarning();
       if (active !== identity) return;
       model = next;
+      form.dispatchEvent(new CustomEvent('nova-preview-values', {detail:model.previewValues}));
       renderField();
       renderSeo();
       save.disabled = false;
@@ -365,23 +367,58 @@ function setup(form) {
   let loading = false;
   form.addEventListener('submit', event => event.preventDefault());
 
+  let values = {};
+  form.addEventListener('nova-preview-values', event => {
+    values = event.detail || {};
+    selectTarget();
+  });
+
+  // Prefer explicit theme markers. Otherwise match one native value to one visible text block.
+  function targets(region) {
+    const byHandle = new Map();
+    if (!region) return byHandle;
+    for (const node of region.querySelectorAll('[data-nova-field]')) {
+      const handle = node.dataset.novaField;
+      if (!byHandle.has(handle)) byHandle.set(handle, []);
+      byHandle.get(handle).push(node);
+    }
+    const normalize = text => text.trim().replace(/\s+/g, ' ');
+    const marked = new Set(byHandle.keys());
+    const owners = new Map();
+    for (const [handle, value] of Object.entries(values)) {
+      if (/^(seo|meta)_?(title|description)$/i.test(handle)) continue;
+      const text = normalize(value);
+      owners.set(text, owners.has(text) ? null : handle);
+    }
+    for (const node of region.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,dt,dd,blockquote,figcaption,summary')) {
+      if (node.closest('[data-nova-field],nav,footer,[hidden],[aria-hidden="true"]') ||
+          node.querySelector('[data-nova-field],p,li,blockquote') || (node.checkVisibility ? !node.checkVisibility({visibilityProperty:true}) : !node.getClientRects().length)) continue;
+      const handle = owners.get(normalize(node.textContent));
+      if (!handle || marked.has(handle)) continue;
+      if (!byHandle.has(handle)) byHandle.set(handle, []);
+      byHandle.get(handle).push(node);
+    }
+    return byHandle;
+  }
+
   function selectTarget() {
     restore();
     restore = () => {};
     if (loading) return;
-    const region = frame.contentDocument?.querySelector('main');
-    const matches = Array.from(region?.querySelectorAll('[data-nova-field]') ?? [])
-      .filter(node => node.dataset.novaField === field.value);
+    const region = frame.contentDocument?.querySelector('main, [role="main"]');
+    const matches = targets(region).get(field.value);
     if (region && !region.dataset.novaBound) {
       region.dataset.novaBound = 'true';
       region.addEventListener('click', event => {
         event.preventDefault();
         const marker = event.target.closest('[data-nova-field]');
-        if (!marker) {
-          status.textContent = 'This part of the template has no identified entry field. Choose a destination from the field list.';
+        const candidates = [...targets(region)].filter(([handle,nodes]) =>
+          nodes.length === 1 && (marker ? nodes[0] === marker : nodes[0].contains(event.target)));
+        if (candidates.length !== 1) {
+          status.textContent = 'This part of the template has no unique entry field. Choose a destination from the field list.';
           return;
         }
-        const handle = marker.dataset.novaField;
+        const handle = candidates[0][0];
         if (![...field.options].some(option => option.value === handle)) return;
         field.value = handle;
         field.dispatchEvent(new Event('change'));
@@ -418,6 +455,7 @@ function setup(form) {
     frame.src = url;
   }
 
+  entry.addEventListener('change', () => { values = {}; }, true);
   entry.addEventListener('change', load);
   field.addEventListener('change', selectTarget);
   frame.addEventListener('load', () => { if (!frame.hidden) { loading = false; selectTarget(); } });

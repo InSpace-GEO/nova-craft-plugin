@@ -68,8 +68,14 @@ final class DraftController extends Controller
                 return $this->asJson(\InSpace\NovaCraft\Connection::syncLayout(Craft::$app->getPath()->getStoragePath().'/nova-private',
                     Craft::$app->getConfig()->getGeneral()->securityKey, $scope, $projection));
             }
-            return $this->asJson(LayoutRules::handle(Craft::$app->getPath()->getStoragePath() . '/nova-layouts',
-                [$entry->siteId, $entry->sectionId, $entry->typeId, $entry->id], $handle, Craft::$app->getRequest()->getBodyParams(), $available));
+            $layout = LayoutRules::handle(Craft::$app->getPath()->getStoragePath() . '/nova-layouts',
+                [$entry->siteId, $entry->sectionId, $entry->typeId, $entry->id], $handle, Craft::$app->getRequest()->getBodyParams(), $available);
+            $samples = [];
+            foreach (array_keys($available) as $handle) {
+                $value = $handle === 'title' ? $entry->title : $entry->getFieldValue($handle);
+                if (is_string($value) && $value !== '') { $samples[$handle] = $value; }
+            }
+            return $this->asJson($layout + ['previewValues'=>$samples]);
         } catch (\InvalidArgumentException|\RuntimeException $error) {
             Craft::$app->getResponse()->setStatusCode(422);
             return $this->asJson(['error'=>$error->getMessage()]);
