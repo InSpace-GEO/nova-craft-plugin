@@ -438,7 +438,10 @@ function setupRules(form) {
         headers:{Accept:'application/json','X-Requested-With':'XMLHttpRequest'}});
       const result = await response.json();
       if (!response.ok || !result.template_id) throw Error(result.error || 'Could not synchronize the layout.');
-      if (scope() === identity) status.textContent = 'Synchronized layout revision ' + result.layout_revision + ' · Template revision ' + result.template_revision;
+      if (scope() === identity) {
+        status.textContent = 'Synchronized layout revision ' + result.layout_revision + ' · Template revision ' + result.template_revision;
+        if (result.exampleCaptured === false) status.textContent += '. This layout contains fields that Craft duplicates from the live entry. Keep the example available for deliveries.';
+      }
     } catch (error) {
       if (scope() === identity) status.textContent = error.message;
     } finally { sync.disabled = false; }

@@ -41,7 +41,8 @@ try {
     $delivery['configuration'] = ['id'=>$template,'revision'=>1,'page_type'=>'service','name'=>'Region','groups'=>[],'fields'=>[$field,$link]];
     $delivery['content'] = ['heading'=>'Lokale inspectie','link'=>'https://example.org/advies'];
     $authority = ['scope'=>$plan['scope'],'template'=>['page_type'=>'service','name'=>'Region','definition'=>['fields'=>[$field,$link]]],
-        'targets'=>['heading'=>'bodyHeading','link'=>'adviceLink'],'omissions'=>['editorNote']];
+        'targets'=>['heading'=>'bodyHeading','link'=>'adviceLink'],'omissions'=>['editorNote'],
+        'example'=>\InSpace\NovaCraft\DraftWriter::captureExample($example)];
     $folder = $dir.'/templates/'.hash('sha256',json_encode([$origin,$site],JSON_THROW_ON_ERROR));
     mkdir($folder,0700,true);
     file_put_contents($folder.'/'.$template.'-1.json',json_encode($authority,JSON_THROW_ON_ERROR));

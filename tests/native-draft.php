@@ -52,14 +52,31 @@ try {
         || empty(json_decode(file_get_contents($recordPath),true)['committed'])) {
         throw new RuntimeException('Could not recover after interruption.');
     }
-    if (!Craft::$app->getElements()->deleteElement($draft)) { throw new RuntimeException('Could not remove the test draft.'); }
+    $capture = DraftWriter::captureExample($draft);
+    if (!$capture) { throw new RuntimeException('Expected a capturable local entry layout.'); }
+    $frozenPlan = ['example'=>$capture]+$plan;
+    $frozenPlan['scope'][3] = $draft->id;
+    unset($frozenPlan['values']['title']);
+    $draft->title = 'Changed after sync';
+    if (!Craft::$app->getElements()->saveElement($draft) || !Craft::$app->getElements()->deleteElement($draft)) { throw new RuntimeException('Could not edit and remove the test draft.'); }
     $draft = null;
     try {
         DraftWriter::create($dir,$delivery,$plan,(string)$actor->id);
         throw new LogicException('Recreated an externally removed draft.');
     } catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'was removed')) { throw $e; } }
+    $frozenId = DraftWriter::create($dir,['url'=>$delivery['url'].'-frozen']+$delivery,$frozenPlan,(string)$actor->id);
+    $frozen = Entry::find()->id($frozenId)->siteId($site->id)->drafts(null)->status(null)->one();
+    if (!$frozen || !$frozen->getIsUnpublishedDraft() || $frozen->title !== 'Local review'
+        || $frozen->serviceCopy !== $example->serviceCopy || $frozen->adviceLink?->getUrl() !== 'https://example.org/review#advies'
+        || $frozen->bodyHeading !== 'Lokale inspectie' || trim((string)$frozen->editorNote) !== '') {
+        throw new RuntimeException('The captured Craft entry lost its field data.');
+    }
+    echo "Craft captured title, text and Link settings survived example edit and deletion\n";
     echo "Craft native draft, field preservation, omission, actor, replay, URL collision and guest visibility passed\n";
 } finally {
+    if (isset($frozen) && $frozen && $frozen->getIsUnpublishedDraft() && $frozen->slug === $slug.'-frozen') {
+        Craft::$app->getElements()->deleteElement($frozen);
+    }
     if (isset($omitted) && $omitted && $omitted->getIsUnpublishedDraft() && $omitted->slug === $slug.'-omit') {
         Craft::$app->getElements()->deleteElement($omitted);
     }

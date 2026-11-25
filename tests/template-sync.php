@@ -88,6 +88,18 @@ try {
     $urlDelivery['configuration']['revision'] = $newDefault['template_revision'];
     $urlDelivery['content'][$urlId] = 'https://example.org/test';
     checked($resolve($urlDelivery)['scope'] === $replacement);
+    $newProjection['example'] = ['content'=>'First private example'];
+    $captured = Connection::syncLayout($dir,$key,$replacement,$newProjection);
+    checked($captured['template_revision'] === $newDefault['template_revision'] + 1);
+    $urlDelivery['configuration']['revision'] = $captured['template_revision'];
+    $newProjection['example']['content'] = 'Changed private example';
+    $changed = Connection::syncLayout($dir,$key,$replacement,$newProjection);
+    checked($changed['template_revision'] === $captured['template_revision'] + 1);
+    checked($changed === Connection::syncLayout($dir,$key,$replacement,$newProjection));
+    checked($resolve($urlDelivery)['example']['content'] === 'First private example');
+    $urlDelivery['configuration']['revision'] = $changed['template_revision'];
+    checked($resolve($urlDelivery)['example']['content'] === 'Changed private example');
+    checked(!str_contains(file_get_contents($file),'private example'));
     $state = json_decode(file_get_contents($file),true);
     $state['template']['revision']++;
     file_put_contents($file,json_encode($state));

@@ -11,6 +11,36 @@ use RuntimeException;
 
 final class DraftWriter
 {
+    public static function captureExample(Entry $entry): ?array
+    {
+        $fields = [];
+        foreach ($entry->getFieldLayout()->getCustomFields() as $field) {
+            // Other field types may own nested elements or external data that only native duplication preserves.
+            if (!in_array($field::class,[\craft\fields\PlainText::class,\craft\fields\Link::class],true)) { return null; }
+            $value = $entry->getFieldValue($field->handle);
+            $fields[$field->handle] = ['uid'=>$field->uid,'type'=>$field::class,
+                'value'=>$field instanceof \craft\fields\Link ? $value?->serialize() : $value];
+        }
+        return ['title'=>$entry->title,'authors'=>$entry->getAuthorIds(),'fields'=>$fields];
+    }
+
+    private static function restoreExample(array $capture, int $siteId, int $sectionId, int $typeId): Entry
+    {
+        $section = Craft::$app->getEntries()->getSectionById($sectionId);
+        if (!$section || !in_array($typeId,array_column($section->getEntryTypes(),'id'),true)) {
+            throw new RuntimeException('The captured entry type is unavailable in this section.');
+        }
+        $entry = new Entry(['siteId'=>$siteId,'sectionId'=>$sectionId,'typeId'=>$typeId,'title'=>$capture['title'],'authorIds'=>$capture['authors']]);
+        foreach ($capture['fields'] as $handle=>$saved) {
+            $field = $entry->getFieldLayout()->getFieldByHandle($handle);
+            if (!$field || $field->uid !== $saved['uid'] || $field::class !== $saved['type']) {
+                throw new RuntimeException('A captured field changed. Review the entry layout and sync again.');
+            }
+            $entry->setFieldValue($handle,$saved['value']);
+        }
+        return $entry;
+    }
+
     private static function store(string $path, array $record): void
     {
         $tmp = tempnam(dirname($path),'draft-');
@@ -31,7 +61,9 @@ final class DraftWriter
             throw new RuntimeException('This delivery requires another publication policy or has no source identity.');
         }
         [$siteId,$sectionId,$typeId,$exampleId] = $plan['scope'];
-        $example = Entry::find()->id($exampleId)->siteId($siteId)->sectionId($sectionId)->typeId($typeId)->one();
+        $captured = isset($plan['example']);
+        $example = $captured ? self::restoreExample($plan['example'],$siteId,$sectionId,$typeId)
+            : Entry::find()->id($exampleId)->siteId($siteId)->sectionId($sectionId)->typeId($typeId)->one();
         $actor = User::find()->id($actorId)->status('active')->one();
         if (!$example || !$actor || !$example->canView($actor) || !$example->canDuplicateAsDraft($actor)
             || !$actor->can('editSite:'.$example->getSite()->uid)) {
@@ -102,8 +134,16 @@ final class DraftWriter
                 throw new RuntimeException('The destination URL is already in use.');
             }
             self::store($path,$record);
-            $draft = Craft::$app->getDb()->transaction(function () use ($elements,$example,$attributes,$record,$uri,$actor) {
-                $draft = $elements->duplicateElement($example,$attributes+['uid'=>$record['uid']],false,true);
+            $draft = Craft::$app->getDb()->transaction(function () use ($elements,$example,$attributes,$record,$uri,$actor,$captured) {
+                if ($captured) {
+                    $draft = $example;
+                    Craft::configure($draft,$attributes+['uid'=>$record['uid']]);
+                    if (!Craft::$app->getDrafts()->saveElementAsDraft($draft,$actor->id)) {
+                        throw new RuntimeException('Craft could not save the captured design as a draft.');
+                    }
+                } else {
+                    $draft = $elements->duplicateElement($example,$attributes+['uid'=>$record['uid']],false,true);
+                }
                 if (!$draft->getIsUnpublishedDraft() || $draft->uri !== $uri || $draft->uid !== $record['uid'] || !$draft->canSave($actor)) {
                     throw new RuntimeException('Craft could not create the requested unpublished entry at the exact URI.');
                 }

@@ -77,8 +77,10 @@ final class DraftController extends Controller
                 $projection = LayoutRules::handle(Craft::$app->getPath()->getStoragePath().'/nova-layouts', $scope, $handle,
                     ['operation'=>'project','name'=>$entry->title,'contentType'=>$input['contentType'] ?? null], $available, $valueTypes, true);
                 if ((string)$projection['revision'] !== ($input['revision'] ?? null)) { throw new \RuntimeException('Reload the newer saved layout.'); }
+                $capture = \InSpace\NovaCraft\DraftWriter::captureExample($entry);
+                if ($capture !== null) { $projection['example'] = $capture; }
                 return $this->asJson(\InSpace\NovaCraft\Connection::syncLayout(Craft::$app->getPath()->getStoragePath().'/nova-private',
-                    Craft::$app->getConfig()->getGeneral()->securityKey, $scope, $projection));
+                    Craft::$app->getConfig()->getGeneral()->securityKey, $scope, $projection) + ['exampleCaptured'=>$capture !== null]);
             }
             $layout = LayoutRules::handle(Craft::$app->getPath()->getStoragePath() . '/nova-layouts',
                 [$entry->siteId, $entry->sectionId, $entry->typeId, $entry->id], $handle, Craft::$app->getRequest()->getBodyParams(), $available, $valueTypes, true);

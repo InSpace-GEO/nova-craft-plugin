@@ -52,6 +52,7 @@ final class DeliveryPlan
             $values[$authority['targets'][$id]] = $content[$id];
         }
         if (count($seen) !== count($fields)) { throw new RuntimeException('The delivery configuration is incomplete.'); }
-        return ['scope'=>$authority['scope'],'values'=>$values,'omit_on_create'=>$authority['omissions']] + ($urlFields ? ['url_fields'=>$urlFields] : []);
+        return ['scope'=>$authority['scope'],'values'=>$values,'omit_on_create'=>$authority['omissions']]
+            + ($urlFields ? ['url_fields'=>$urlFields] : []) + array_intersect_key($authority,['example'=>true]);
     }
 }
