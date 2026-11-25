@@ -142,6 +142,7 @@ function setupRules(form) {
   const type = shell.querySelector('[data-type]');
   const purpose = form.elements.purpose;
   const instructions = form.elements.instructions;
+  const required = form.querySelector('[data-require-value]');
   const label = form.elements.customPurpose;
   const save = form.querySelector('[data-save-layout]');
   const reload = form.querySelector('[data-reload-rule]');
@@ -188,6 +189,10 @@ function setupRules(form) {
     if (!(current.purpose in options)) options[current.purpose] = 'Existing mapping: ' + current.purpose;
     purpose.replaceChildren(...Object.entries(options).map(([value, text]) => new Option(text, value)));
     purpose.value = current.purpose;
+    const mapped = !['unmapped','omit'].includes(current.purpose);
+    required.closest('label').hidden = !mapped;
+    required.disabled = model.requiredFields.includes(handle);
+    required.checked = mapped && (required.disabled || current.required === true);
     instructions.value = current.instructions || '';
     label.value = current.label || '';
     label.closest('label').hidden = current.purpose !== 'custom';
@@ -247,7 +252,7 @@ function setupRules(form) {
       guidance.hidden = !enabled.checked;
       const update = () => {
         guidance.hidden = !enabled.checked;
-        dirty(handle, {purpose:enabled.checked ? source : 'unmapped', instructions:text.value});
+        dirty(handle, {purpose:enabled.checked ? source : 'unmapped', instructions:text.value, required:rule(handle).required === true});
         if (field.value === handle) renderField();
       };
       enabled.onchange = update;
@@ -259,7 +264,7 @@ function setupRules(form) {
   }
   function edit() {
     if (!model) return;
-    const value = {purpose:purpose.value, instructions:instructions.value};
+    const value = {purpose:purpose.value, instructions:instructions.value, required:required.checked};
     if (value.purpose === 'custom') value.label = label.value;
     dirty(field.value, value);
     renderField();
@@ -325,7 +330,7 @@ function setupRules(form) {
         throw new Error(reason);
       }
       if (!Number.isInteger(result.revision) || !result.purposes || !result.fields) throw new Error();
-      const next = {revision:result.revision, purposes:result.purposes, fields:result.fields, previewValues:result.previewValues, changes:Object.create(null), repairs:Object.create(null)};
+      const next = {revision:result.revision, purposes:result.purposes, requiredFields:result.requiredFields || [], fields:result.fields, previewValues:result.previewValues, changes:Object.create(null), repairs:Object.create(null)};
       if (!result.revision) {
         for (const handle of Object.keys(result.purposes)) {
           const source = seoSource(handle);
@@ -356,7 +361,7 @@ function setupRules(form) {
       }
     }
   }
-  purpose.onchange = edit;
+  required.onchange = purpose.onchange = edit;
   label.oninput = instructions.oninput = edit;
   field.addEventListener('change', renderField);
   entry.addEventListener('change', () => { model = null; load(); });

@@ -10,6 +10,22 @@ final class LayoutRules
     /** Supported destinations are scalar text. Legacy IDs h1, title and content retain their stored meaning. */
     private static function purposes(string $handle, string $type, bool $optional = true): array
     {
+        $roles = self::textPurposes($handle,$type,$optional);
+        $key = strtolower(str_replace('_','',$handle));
+        $sources = match ($key) {
+            'title' => ['h1','title'],
+            'seotitle','metatitle' => ['title'],
+            'seodescription','metadescription' => ['meta_description'],
+            default => null,
+        };
+        if ($sources !== null) {
+            return array_intersect_key($roles,array_flip(array_merge(['unmapped','omit','custom'],$sources)));
+        }
+        return $roles;
+    }
+
+    private static function textPurposes(string $handle, string $type, bool $optional = true): array
+    {
         $roles = ['unmapped' => 'Keep existing content', 'h1' => 'Title', 'title' => 'SEO title (NOVA title)',
             'meta_description' => 'Meta description', 'intro' => 'Introduction', 'content' => 'Rich text',
             'image_alt' => 'Image description', 'button_text' => 'Button text', 'faq_question' => 'FAQ question',
@@ -19,7 +35,7 @@ final class LayoutRules
             $roles = ['unmapped' => $roles['unmapped'], 'omit' => 'Omit this field from new pages'] + $roles;
         }
         if (preg_match('/heading|button|tab_title|question/i', $handle)) {
-            return array_diff_key($roles, array_flip(['intro', 'content', 'faq_answer', 'banner', 'cta']));
+            return array_diff_key($roles, array_flip(['intro', 'content', 'faq_answer', 'banner']));
         }
         if ($type === 'category') {
             $roles = array_slice($roles, 0, 5, true) + ['top_content' => 'Top category content',
@@ -42,7 +58,8 @@ final class LayoutRules
                 throw new InvalidArgumentException('A saved destination no longer exists: ' . $handle);
             }
             $purpose = $rule['purpose'];
-            $roles = self::purposes($handle, $type, $available[$handle]);
+            // Retain the meaning of previously saved scalar purposes when the editor narrows its menu.
+            $roles = self::textPurposes($handle, $type, $available[$handle]);
             if (!isset($roles[$purpose])) {
                 throw new InvalidArgumentException('Review the saved purpose for ' . $handle);
             }
@@ -53,7 +70,7 @@ final class LayoutRules
             $id = 'field_' . hash('sha256', $handle);
             $targets[$id] = $handle;
             $destinations[] = ['id'=>$id, 'label'=>$handle, 'purpose'=>$rule['label'] ?? $roles[$purpose],
-                'value_type'=>'text', 'required'=>!$available[$handle], 'instructions'=>$rule['instructions']];
+                'value_type'=>'text', 'required'=>(!$available[$handle] || ($rule['required'] ?? false)), 'instructions'=>$rule['instructions']];
             if (in_array($purpose, ['title','h1','meta_description','content','top_content','bottom_content','image_alt'], true)) {
                 $hints[] = ['field_id'=>$id, 'source_fields'=>[$purpose]];
             }
@@ -148,6 +165,9 @@ final class LayoutRules
                         continue;
                     }
                     $rule = ['purpose' => $purpose, 'instructions' => $purpose === 'omit' ? '' : trim($instructions)];
+                    $required = $change['required'] ?? ($next[$handle]['required'] ?? false);
+                    if (!is_bool($required)) { throw new InvalidArgumentException('Invalid supplied-value requirement.'); }
+                    if ($purpose !== 'omit' && $required && $available[$handle]) { $rule['required'] = true; }
                     if ($purpose === 'custom') {
                         $label = $change['label'] ?? '';
                         if (!is_string($label) || trim($label) === '' || mb_strlen($label) > 160 || $rule['instructions'] === '') {
@@ -176,6 +196,7 @@ final class LayoutRules
             }
             return ['revision' => $layout['revision'], 'rule' => $layout['fields'][$field] ?? null, 'mappedFields' => array_keys(array_filter($layout['fields'], fn ($rule) => $rule['purpose'] !== 'omit')),
                 'omittedFields' => array_keys(array_filter($layout['fields'], fn ($rule) => $rule['purpose'] === 'omit')),
+                'requiredFields' => array_keys(array_filter($available,fn ($optional) => !$optional)),
                 'fields' => $layout['fields'], 'purposes' => array_combine(array_keys($available),
                     array_map(fn ($handle) => self::purposes($handle, $type, $available[$handle]), array_keys($available)))];
         } finally {

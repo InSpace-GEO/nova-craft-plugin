@@ -59,6 +59,28 @@ try {
     check($pruned['revision'] === 4 && array_keys($pruned['fields']) === ['body','search_title'], 'Explicit removal must preserve siblings.');
     $projection = LayoutRules::handle($dir,$scope,'body',$project,['body'=>true,'search_title'=>true]);
     check($projection['omissions'] === ['body'] && array_values($projection['targets']) === ['search_title'], 'Repaired layout should synchronize with the new handle.');
+    $roleScope = ['role compatibility'];
+    $inventory = ['title'=>false,'intro'=>true,'bodyHeading'=>true,'seoTitle'=>true,'meta_description'=>true];
+    $menu = LayoutRules::handle($dir,$roleScope,'title',$read,$inventory);
+    check(array_keys($menu['purposes']['title']) === ['unmapped','h1','title','custom'], 'Native title menu differs.');
+    check(!isset($menu['purposes']['seoTitle']['intro']) && isset($menu['purposes']['seoTitle']['title']), 'SEO title menu differs.');
+    check(isset($menu['purposes']['bodyHeading']['cta']) && !isset($menu['purposes']['bodyHeading']['content']), 'Inline purposes differ.');
+    check($menu['requiredFields'] === ['title'], 'Native required fields must be identified.');
+    $rules = ['title'=>['purpose'=>'h1'],'intro'=>['purpose'=>'intro','required'=>true]];
+    $write = ['contentType'=>'service','changes'=>json_encode($rules),'revision'=>'0'] + $batch;
+    LayoutRules::handle($dir,$roleScope,'title',$write,$inventory);
+    $request = ['contentType'=>'service'] + $project;
+    $required = LayoutRules::handle($dir,$roleScope,'title',$request,$inventory)['template']['definition']['fields'];
+    check(array_column($required,'required','label') === ['intro'=>true,'title'=>true], 'Supplied-value requirements must be projected.');
+    $rules['intro']['required'] = false;
+    LayoutRules::handle($dir,$roleScope,'intro',['revision'=>'1','changes'=>json_encode($rules)] + $write,$inventory);
+    $optional = LayoutRules::handle($dir,$roleScope,'title',$request,$inventory)['template']['definition']['fields'];
+    check(array_column($optional,'required','label') === ['intro'=>false,'title'=>true], 'Only optional fields can be relaxed.');
+    // A layout from the older, unrestricted SEO menu still produces the same payload.
+    $legacyScope = ['historical SEO layout'];
+    LayoutRules::handle($dir,$legacyScope,'seoTitle',['purpose'=>'content']+$save,$inventory);
+    $legacy = LayoutRules::handle($dir,$legacyScope,'seoTitle',$request,$inventory)['template'];
+    check($legacy['definition']['fields'][0]['purpose'] === 'Rich text' && $legacy['mapping']['source_hints'][0]['source_fields'] === ['content'], 'Legacy SEO binding changed.');
     echo "Layout revision, missing-field repair and projection checks passed\n";
 } finally {
     foreach (glob($dir . '/*') as $scopeDirectory) {

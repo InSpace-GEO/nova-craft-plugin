@@ -37,7 +37,7 @@ try {
     checked($first['template_revision'] === 1 && $first === $sync($projection));
     $state = json_decode(file_get_contents($file),true);
     checked($state['settings'] === ['defaults'=>['informative'=>$other,'service'=>$first['template_id']],'routes'=>[$route],'revision'=>4]);
-    LayoutRules::handle("$dir/layouts",$scope,'intro',['revision'=>'1','instructions'=>'Use the local service name.']+$rules);
+    LayoutRules::handle("$dir/layouts",$scope,'intro',['revision'=>'1','required'=>true,'instructions'=>'Use the local service name.']+$rules);
     $updated = LayoutRules::handle("$dir/layouts",$scope,'intro',$project);
     checked($sync($updated)['template_revision'] === 2);
     try { $sync($projection); throw new LogicException('Older layout overwrote a newer synchronized layout'); }
@@ -52,6 +52,12 @@ try {
     checked($resolve(['content'=>[$field['id']=>'']]+$delivery)['values'] === ['intro'=>'']);
     try { $resolve(['content'=>['unexpected'=>'value']]+$delivery); throw new LogicException('Unknown destination accepted'); }
     catch (RuntimeException $e) { checked(str_contains($e->getMessage(),'unknown native')); }
+    $strict = $delivery;
+    $strict['configuration']['revision'] = 2;
+    $strict['configuration']['fields'][0]['required'] = true;
+    checked($resolve($strict)['values'] === ['intro'=>'0']);
+    try { $resolve(['content'=>[]]+$strict); throw new LogicException('Omitted required input was accepted'); }
+    catch (RuntimeException $e) { checked(str_contains($e->getMessage(),'required delivery value')); }
     checked(count(glob("$dir/templates/*/".$first['template_id']."-*.json")) === 2);
     $state = json_decode(file_get_contents($file),true);
     $state['template']['revision']++;
