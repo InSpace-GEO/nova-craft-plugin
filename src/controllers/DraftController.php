@@ -131,16 +131,17 @@ final class DraftController extends Controller
                 $available[$target] = $info['optional'];
                 $valueTypes[$target] = $matrixTypes[$target] = $info['type'] ?? 'text';
             }
-            $rich = $richLabels = [];
+            $rich = $richLabels = $richLinkLabels = [];
             foreach ($entry->getFieldLayout()->getCustomFields() as $field) {
                 if (!$field instanceof \craft\ckeditor\Field) { continue; }
                 $capture ??= \InSpace\NovaCraft\DraftWriter::captureExample($entry);
                 $html = $capture['fields'][$field->handle]['value'] ?? '';
                 foreach (\InSpace\NovaCraft\RichText::fields($field->handle,$html) as $target=>$item) {
+                    if (isset($item['labelField'])) { $richLinkLabels[$target] = $item['labelField']; }
                     $available[$target] = true;
-                    $valueTypes[$target] = 'text';
+                    $valueTypes[$target] = $matrixTypes[$target] = $item['tag'] === 'href' ? 'url' : 'text';
                     $rich[$target] = $item['text'];
-                    $labels[$target] = $field->name.' · '.strtoupper($item['tag']).' '.$item['number'];
+                    $labels[$target] = $field->name.' · '.($item['tag'] === 'href' ? 'Link URL' : strtoupper($item['tag'])).' '.$item['number'];
                     $richLabels[$target] = $labels[$target].' · '.mb_strimwidth($item['text'],0,64,'…');
                 }
             }
@@ -153,6 +154,11 @@ final class DraftController extends Controller
             $layout = \InSpace\NovaCraft\Connection::layout($directory,$key,$scope,$handle,$request,$available,$valueTypes,$labels+$matrixLabels);
             if ($sync) {
                 $projection = $layout;
+                foreach ($projection['targets'] as $target) {
+                    if (isset($richLinkLabels[$target]) && in_array($richLinkLabels[$target],$projection['omissions'],true)) {
+                        throw new \InvalidArgumentException('Keep the formatted link text to map its destination, or omit the whole link.');
+                    }
+                }
                 foreach ($projection['template']['definition']['fields'] as $index=>$destination) {
                     $target = $projection['targets'][$destination['id']];
                     $limit = isset($matrix[$target]) ? ($matrix[$target]['characterLimit'] ?? null)

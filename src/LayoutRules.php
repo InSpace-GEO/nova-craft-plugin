@@ -27,6 +27,9 @@ final class LayoutRules
 
     private static function textPurposes(string $handle, string $type, bool $optional = true, string $valueType = 'text'): array
     {
+        if ($valueType === 'url' && str_starts_with($handle,'rich:')) {
+            return ['unmapped'=>'Keep existing destination','omit'=>'Remove the destination from new entries','link_url'=>'Link URL','custom'=>'Custom purpose'];
+        }
         if ($valueType === 'rich_text') {
             return ['unmapped'=>'Keep formatted content'] + ($optional ? ['omit'=>'Omit formatted content from new entries'] : []);
         }

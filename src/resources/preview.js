@@ -758,19 +758,24 @@ function setup(form) {
     const richIndex = new Map();
     for (const [handle, value] of Object.entries(values)) {
       if (handle.startsWith('rich:')) {
-        const [,parent,tag] = handle.split(':');
+        const [,parent,kind] = handle.split(':');
+        const tag = kind === 'href' ? 'a' : kind;
         if (!/^(h[1-6]|p|li|strong|em|a|figcaption|th|td)$/.test(tag)) continue;
-        if (!richIndex.has(tag)) {
+        if (!richIndex.has(kind)) {
           const index = new Map();
           for (const node of region.querySelectorAll(tag)) {
-            if (node.childElementCount || node.closest('nav,footer,[hidden],[aria-hidden="true"]') || !node.getClientRects().length) continue;
-            const key = normalize(node.textContent);
+            if ((kind !== 'href' && node.childElementCount) || node.closest('nav,footer,[hidden],[aria-hidden="true"]') || !node.getClientRects().length) continue;
+            const key = kind === 'href' ? node.href : normalize(node.textContent);
             if (!index.has(key)) index.set(key,[]);
             index.get(key).push(node);
           }
-          richIndex.set(tag,index);
+          richIndex.set(kind,index);
         }
-        const matches = (richIndex.get(tag).get(normalize(value)) || []).filter(node=>{
+        let sample = normalize(value);
+        if (kind === 'href') {
+          try { sample = new URL(value,region.ownerDocument.baseURI).href; } catch { continue; }
+        }
+        const matches = (richIndex.get(kind).get(sample) || []).filter(node=>{
           const marker = node.closest('[data-nova-field]');
           return !marker || marker.dataset.novaField === parent;
         });
@@ -907,7 +912,14 @@ function setup(form) {
         }
         const marker = event.target.closest('[data-nova-field]');
         const inventory = [...targets(region)];
-        const rich = inventory.filter(([handle,nodes])=>handle.startsWith('rich:') && nodes.includes(event.target));
+        const rich = inventory.filter(([handle,nodes])=>handle.startsWith('rich:') && (nodes.includes(event.target) || (handle.includes(':href:') && nodes.includes(event.target.closest('a')))));
+        if (rich.length === 2) {
+          const destination = rich.find(([handle])=>handle.includes(':href:'));
+          if (destination) {
+            const chosen = field.value === destination[0] ? rich.find(item=>item !== destination) : destination;
+            rich.splice(0,2,chosen);
+          }
+        }
         const candidates = rich.length ? rich : inventory.filter(([handle,nodes]) =>
           nodes.some(node => marker ? node === marker : node.contains(event.target)));
         if (candidates.length === 2) {

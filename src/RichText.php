@@ -23,6 +23,14 @@ final class RichText
             }
             if (in_array($tag,['br','hr','img','source','wbr','col','input','embed','area','track'],true)) { continue; }
             $stack[] = $tag;
+            if ($tag === 'a') {
+                $counts['href'] = ($counts['href'] ?? 0)+1;
+                $href = self::linkDestination($token,$start);
+                if ($href) {
+                    $number = $counts['href'];
+                    $fields["rich:$parent:href:$number"] = ['tag'=>'href','number'=>$number]+$href;
+                }
+            }
             if (!in_array($tag,['h1','h2','h3','h4','h5','h6','p','li','strong','em','a','figcaption','th','td'],true)
                 || strtolower($tokens[$i+2][0] ?? '') !== '</'.$tag.'>') { continue; }
             [$raw,$offset] = $tokens[$i+1];
@@ -32,8 +40,31 @@ final class RichText
             $key = "rich:$parent:$tag:".$counts[$tag];
             $fields[$key] = ['tag'=>$tag,'text'=>$text,'number'=>$counts[$tag],'start'=>$start,'end'=>$tokens[$i+2][1]+strlen($tokens[$i+2][0]),
                 'offset'=>$offset,'length'=>strlen($raw)];
+            if ($tag === 'a' && isset($fields[$urlKey = "rich:$parent:href:".$counts['href']])) {
+                $fields[$urlKey]['labelField'] = $key;
+            }
         }
         return $stack ? [] : $fields;
+    }
+
+    /** Read quoted href values without matching text inside another attribute. */
+    private static function linkDestination(string $tag,int $start): ?array
+    {
+        $cursor = 2;
+        $destination = null;
+        $attribute = '~\G\s+([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+)))?~';
+        while (preg_match($attribute,$tag,$match,PREG_OFFSET_CAPTURE | PREG_UNMATCHED_AS_NULL,$cursor)) {
+            $cursor += strlen($match[0][0]);
+            if (strcasecmp($match[1][0],'href') !== 0) { continue; }
+            if ($destination !== null) { return null; }
+            [$raw,$offset] = $match[2][1] >= 0 ? $match[2] : $match[3];
+            if ($offset < 0) { return null; }
+            $url = html_entity_decode($raw,ENT_QUOTES|ENT_HTML5,'UTF-8');
+            if ($url === '' || preg_match('~[\x00-\x20\x7f{}]|^(?!https?:)[a-z][a-z0-9+.\-]*:~i',$url)) { return null; }
+            $destination = ['text'=>$url,'start'=>$start+$match[0][1],'end'=>$start+$cursor,
+                'offset'=>$start+$offset,'length'=>strlen($raw)];
+        }
+        return trim(substr($tag,$cursor)) === '>' ? $destination : null;
     }
 
     public static function groups(array $plan): array
@@ -81,12 +112,25 @@ final class RichText
             if ($value !== null && (!is_string($value) || trim($value) === '' || str_contains($value,'{'))) {
                 throw new RuntimeException('A formatted element needs nonempty text without Craft reference tags.');
             }
+            $url = $field['tag'] === 'href';
+            if ($url && $value !== null && !NativeField::validUrl($value)) {
+                throw new RuntimeException('Supply an HTTP or HTTPS URL for the formatted link.');
+            }
             $offset = $value === null ? $field['start'] : $field['offset'];
             if (isset($edits[$offset])) { throw new RuntimeException('Two mappings point to the same formatted element.'); }
-            $edits[$offset] = [$value === null ? $field['end']-$offset : $field['length'],htmlspecialchars($value ?? '',ENT_NOQUOTES|ENT_SUBSTITUTE,'UTF-8')];
+            $edits[$offset] = [$value === null ? $field['end']-$offset : $field['length'],htmlspecialchars($value ?? '',($url ? ENT_QUOTES : ENT_NOQUOTES)|ENT_SUBSTITUTE,'UTF-8')];
         }
-        krsort($edits,SORT_NUMERIC);
-        foreach ($edits as $offset=>[$length,$text]) { $html = substr_replace($html,$text,$offset,$length); }
+        ksort($edits,SORT_NUMERIC);
+        $end = 0;
+        foreach ($edits as $offset=>[$length,$text]) {
+            if ($offset < $end) {
+                if ($text !== '' || $offset+$length > $end) { throw new RuntimeException('A removed link cannot also have a mapped destination.'); }
+                unset($edits[$offset]);
+                continue;
+            }
+            $end = $offset+$length;
+        }
+        foreach (array_reverse($edits,true) as $offset=>[$length,$text]) { $html = substr_replace($html,$text,$offset,$length); }
         return $html;
     }
 }

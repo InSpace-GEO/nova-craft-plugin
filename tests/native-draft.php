@@ -88,6 +88,44 @@ try {
         catch (RuntimeException $error) { if (!str_contains($error->getMessage(),'ambiguous')) { throw $error; } }
     } finally { Craft::$app->getElements()->deleteElement($richDraft); }
     echo "Formatted heading and inline text edits, omitted link and later editorial changes passed.\n";
+    $href = 'rich:projectDetails:href:1';
+    $formatted = '<p><a title="href=other" rel="nofollow" href="/voorbeeld"><strong>Bekijk</strong></a></p>';
+    $targets = \InSpace\NovaCraft\RichText::fields('projectDetails',$formatted);
+    $changed = \InSpace\NovaCraft\RichText::replace('projectDetails',$formatted,[$href=>'https://example.test/overzicht'],$targets,null);
+    if ($changed !== str_replace('/voorbeeld','https://example.test/overzicht',$formatted)) { throw new RuntimeException('Link write changed other attributes or inline markup.'); }
+    try { \InSpace\NovaCraft\RichText::replace('projectDetails',$formatted,[$href=>'javascript:alert(1)'],$targets,null); throw new LogicException('An invalid URL was accepted.'); }
+    catch (RuntimeException $error) { if (!str_contains($error->getMessage(),'HTTPS')) { throw $error; } }
+    $richPlan['values'] = [$href=>'https://example.test/contact?a=1&b=2',$linkText=>'Contact opnemen'];
+    $richPlan['omit_on_create'] = [];
+    $richPlan['url_fields'] = [$href];
+    $richDelivery['url'] .= '-link';
+    $id = DraftWriter::create($dir,$richDelivery,$richPlan,(string)$actor->id);
+    $linked = Entry::find()->id($id)->drafts()->status(null)->one();
+    try {
+        $after = (string)$linked->getFieldValue('projectDetails')->getRawContent();
+        if (!str_contains($after,'href="https://example.test/contact?a=1&amp;b=2">Contact opnemen</a>')) { throw new RuntimeException('Lost formatted link destination or label.'); }
+        $edited = str_replace('Contact opnemen','Redactioneel label',$after);
+        $linked->setFieldValue('projectDetails',$edited);
+        if (!Craft::$app->getElements()->saveElement($linked)) { throw new RuntimeException('Cannot edit local link label.'); }
+        unset($richPlan['values'][$linkText]);
+        $richPlan['values'][$href] = 'https://example.test/afspraak';
+        $next['url'] = $richDelivery['url'];
+        DraftWriter::create($dir,$next,$richPlan,(string)$actor->id);
+        $updated = Entry::find()->id($id)->drafts()->status(null)->one();
+        if (!str_contains($updated->getFieldValue('projectDetails')->getRawContent(),'href="https://example.test/afspraak">Redactioneel label</a>')) {
+            throw new RuntimeException('Updating a CKEditor link changed the editorial label.');
+        }
+    } finally { Craft::$app->getElements()->deleteElement($linked); }
+    $richPlan['values'] = [];
+    $richPlan['omit_on_create'] = [$href];
+    $richDelivery['url'] .= '-omit';
+    $id = DraftWriter::create($dir,$richDelivery,$richPlan,(string)$actor->id);
+    $unlinked = Entry::find()->id($id)->drafts()->status(null)->one();
+    try {
+        $after = $unlinked->getFieldValue('projectDetails')->getRawContent();
+        if (str_contains($after,'href=') || !str_contains($after,'Bekijk de leeshoek')) { throw new RuntimeException('Omitting the formatted URL lost its label.'); }
+    } finally { Craft::$app->getElements()->deleteElement($unlinked); }
+    echo "CKEditor link URL and label, URL omission and independent editorial label on update passed.\n";
     $project->setFieldValue('projectDetails','<craft-entry data-entry-id="123">&nbsp;</craft-entry>');
     if (DraftWriter::captureExample($project) !== null) { throw new RuntimeException('Embedded entry ownership was discarded.'); }
     echo "Captured CKEditor design, formatted link and heading, optional omission and embedded-entry fallback passed.\n";
