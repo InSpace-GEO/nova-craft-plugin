@@ -316,7 +316,9 @@ try {
     $offset = count(json_decode(file_get_contents($historyFile),true,flags:JSON_THROW_ON_ERROR));
     touch($historyFile.'.lose-failure-ack');
     try { $apply($collision); throw new LogicException('Accepted lost failure acknowledgment.'); }
-    catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'HTTP 503')) { throw $e; } }
+    catch (\InSpace\NovaCraft\ServiceReadError $e) {
+        if ($e->getCode() !== 503 || $e->retryAt(1000) !== 1900) { throw $e; }
+    }
     for ($pass=0;$pass<2;$pass++) {
         try { $apply($collision); throw new LogicException('Returned a native ID for an occupied URL.'); }
         catch (\InSpace\NovaCraft\ReportedPublicationFailure $e) {}

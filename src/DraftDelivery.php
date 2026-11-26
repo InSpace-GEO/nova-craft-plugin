@@ -99,9 +99,14 @@ final class DraftDelivery
         $url = $connection['base_url'].'/v1/sites/'.$event['site_id'].'/deliveries/'.$event['delivery_id'].'/events';
         $http = curl_init($url);
         $body = '';
+        $retryAfter = '';
         curl_setopt_array($http,[CURLOPT_POST=>true,CURLOPT_POSTFIELDS=>json_encode($event,JSON_THROW_ON_ERROR),
             CURLOPT_HTTPHEADER=>['Content-Type: application/json','Accept: application/json','Authorization: Bearer '.$connection['token']],
             CURLOPT_FOLLOWLOCATION=>false,CURLOPT_CONNECTTIMEOUT=>4,CURLOPT_TIMEOUT=>10,
+            CURLOPT_HEADERFUNCTION=>static function ($http,string $line) use (&$retryAfter): int {
+                if (stripos($line,'Retry-After:') === 0) { $retryAfter = trim(substr($line,12)); }
+                return strlen($line);
+            },
             CURLOPT_WRITEFUNCTION=>static function ($http,string $chunk) use (&$body): int {
                 if (strlen($body)+strlen($chunk)>65536) { return 0; }
                 $body .= $chunk;
@@ -109,6 +114,9 @@ final class DraftDelivery
             }]);
         $ok = curl_exec($http);
         $status = curl_getinfo($http,CURLINFO_RESPONSE_CODE);
+        if (in_array($status,[429,503],true) && $retryAfter !== '') {
+            throw new ServiceReadError($status,$retryAfter);
+        }
         if (!$ok || $status !== 202) { throw new RuntimeException("Receipt not confirmed (HTTP $status). Retry this attempt."); }
         $reply = json_decode($body,true,16,JSON_THROW_ON_ERROR);
         foreach (['event_id','site_id','delivery_id','attempt_id','kind'] as $key) {

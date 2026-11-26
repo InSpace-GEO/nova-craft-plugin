@@ -25,6 +25,7 @@ $history[] = $event;
 file_put_contents($file,json_encode($history,JSON_THROW_ON_ERROR));
 if ($event['kind'] === 'publication_failed' && is_file($file.'.lose-failure-ack')) {
     unlink($file.'.lose-failure-ack');
+    header('Retry-After: 900');
     http_response_code(503);
     return;
 }
