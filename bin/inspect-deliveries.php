@@ -171,6 +171,10 @@ try {
             if (!$worker) { throw $error; }
             return ['delivery_id'=>$item['id'],'status'=>'publication_failed','reason'=>'destination_url_occupied'];
         } catch (Throwable $error) {
+            if ($worker && $error instanceof \InSpace\NovaCraft\ServiceReadError && $error->getCode() === 410) {
+                $record('Delivery superseded by posting-service (HTTP 410)',$item['id']);
+                return ['delivery_id'=>$item['id'],'status'=>'superseded'];
+            }
             if ($record) { $record('Delivery processing failed',$item['id']); }
             throw $error;
         }
