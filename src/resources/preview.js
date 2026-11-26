@@ -293,16 +293,29 @@ function setupRules(form) {
       window.removeEventListener('beforeunload', warnBeforeLeaving);
     }
   }
-  function dirty(handle, value) {
-    model.edited = true;
+  function updateEditStatus() {
+    model.edited = Object.keys(model.changes).length > 0 || Object.keys(model.repairs).length > 0;
     updateLeaveWarning();
+    status.textContent = model.edited ? 'Unsaved layout changes.' : model.revision ? 'Saved layout · Revision ' + model.revision : 'New layout.';
+  }
+  function matchesSavedRule(handle, value) {
+    const saved = model.fields[handle];
+    if (!saved) return value.purpose === 'unmapped';
+    if (value.purpose !== saved.purpose) return false;
+    if (value.purpose === 'omit') return true;
+    return (value.instructions || '') === (saved.instructions || '')
+      && (model.requiredFields.includes(handle) || Boolean(value.required) === Boolean(saved.required))
+      && (value.purpose !== 'custom' || value.label === saved.label);
+  }
+  function dirty(handle, value) {
     const source = movingFrom(handle);
-    const changedTargets = source || !Object.hasOwn(model.changes, handle);
+    const wasChanged = Object.hasOwn(model.changes, handle);
     // Submit an edited move as one atomic removal and replacement.
     if (source) model.repairs[source] = '';
-    model.changes[handle] = value;
-    if (changedTargets) renderRepairs();
-    status.textContent = 'Unsaved layout changes.';
+    if (model.revision && matchesSavedRule(handle, value)) delete model.changes[handle];
+    else model.changes[handle] = value;
+    if (source || wasChanged !== Object.hasOwn(model.changes, handle)) renderRepairs();
+    updateEditStatus();
   }
   function showMatrixFields(labels) {
     const previous = field.value;
@@ -364,12 +377,10 @@ function setupRules(form) {
       select.onchange = () => {
         if (select.value === 'keep') delete model.repairs[handle];
         else model.repairs[handle] = select.value === 'remove' ? '' : select.value.slice(5);
-        model.edited = true;
-        updateLeaveWarning();
         renderField();
         renderSeo();
         renderRepairs();
-        status.textContent = 'Unsaved layout changes.';
+        updateEditStatus();
       };
       row.append(select);
       list.append(row);
