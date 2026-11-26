@@ -11,6 +11,27 @@ use yii\web\Response;
 
 final class DraftController extends Controller
 {
+    public function actionExamples(): Response
+    {
+        $this->requireCpRequest();
+        $this->requirePostRequest();
+        $this->requirePermission('accessPlugin-nova');
+        $request = Craft::$app->getRequest();
+        $term = $request->getRequiredBodyParam('query');
+        if (!is_string($term) || trim($term) === '' || mb_strlen($term) > 200) {
+            throw new BadRequestHttpException('Enter a title or page path of up to 200 characters.');
+        }
+        $query = Entry::find()->editable()->sectionId((int)$request->getRequiredBodyParam('sectionId'))
+            ->typeId((int)$request->getRequiredBodyParam('typeId'))->siteId((int)$request->getRequiredBodyParam('siteId'))
+            ->andWhere(['or',['like','elements_sites.title',trim($term)],['like','elements_sites.uri',trim($term)]])
+            ->orderBy(['elements.id'=>SORT_DESC])->limit(51);
+        $results = [];
+        foreach ($query->all() as $entry) {
+            $results[] = ['id'=>(string)$entry->id,'title'=>$entry->title ?: ($entry->uri ?: 'Entry '.$entry->id),'url'=>$entry->getUrl(),'uri'=>$entry->uri];
+        }
+        return $this->asJson(['entries'=>array_slice($results,0,50),'more'=>count($results)>50]);
+    }
+
     private function editableField(): array
     {
         $this->requireCpRequest();

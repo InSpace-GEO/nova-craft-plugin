@@ -558,9 +558,60 @@ function preparePreviewContent(doc) {
   }
 }
 
+function setupExampleSearch(form,entry) {
+  const search = form.querySelector('[data-example-search]');
+  const input = search.querySelector('input');
+  const button = search.querySelector('button');
+  const status = search.querySelector('[role=status]');
+  const results = search.querySelector('select');
+  results.addEventListener('change',() => {
+    const match = results.selectedOptions[0];
+    if (!match?.value) return;
+    if (![...entry.options].some(option => option.value === match.value)) entry.add(match.cloneNode(true));
+    entry.value = match.value;
+    entry.dispatchEvent(new Event('change',{bubbles:true}));
+  });
+  async function findExamples() {
+    const query = input.value.trim();
+    if (!query || button.disabled) return;
+    button.disabled = true;
+    results.hidden = true;
+    status.textContent = 'Searching…';
+    try {
+      const data = new FormData();
+      data.set(Craft.csrfTokenName,Craft.csrfTokenValue);
+      data.set('action','nova/draft/examples');
+      data.set('sectionId',search.dataset.section);
+      data.set('typeId',search.dataset.typeId);
+      data.set('siteId',form.elements.siteId.value);
+      data.set('query',query);
+      const response = await fetch(form.dataset.ruleUrl,{method:'POST',body:data,headers:{Accept:'application/json','X-Requested-With':'XMLHttpRequest'}});
+      if (!response.ok) throw Error('Could not search entries. Please retry.');
+      const {entries,more} = await response.json();
+      if (query !== input.value.trim()) { status.textContent = ''; return; }
+      results.replaceChildren(new Option('Choose a matching entry',''));
+      for (const item of entries) {
+        const option = new Option(item.uri ? item.title + ' · /' + item.uri : item.title,item.id);
+        option.dataset.url = item.url || '';
+        results.add(option);
+      }
+      results.hidden = !entries.length;
+      status.textContent = more ? 'Showing 50 matches. Refine your search or choose an example.' :
+        entries.length ? entries.length + (entries.length === 1 ? ' match.' : ' matches.') : 'No matching entries in this destination.';
+      if (entries.length) results.focus();
+    } catch (error) { status.textContent = error.message; }
+    finally { button.disabled = false; }
+  }
+  button.addEventListener('click',findExamples);
+  input.addEventListener('keydown',event => {
+    if (event.key === 'Enter') { event.preventDefault(); findExamples(); }
+  });
+}
+
 function setup(form) {
   setupRules(form);
   const entry = form.querySelector('[name="entryId"], [name="entry"], [name="page_id"]');
+  setupExampleSearch(form,entry);
   const field = form.elements.field;
   const frame = form.querySelector('iframe');
   const viewport = frame.parentElement;
@@ -596,9 +647,14 @@ function setup(form) {
   form.addEventListener('submit', event => event.preventDefault());
 
   let values = {};
+  let valuesLoaded = false;
+  let pendingTarget = null;
   form.addEventListener('nova-preview-values', event => {
     values = event.detail || {};
+    valuesLoaded = true;
     selectTarget();
+    if (pendingTarget?.ownerDocument === frame.contentDocument) pendingTarget.click();
+    pendingTarget = null;
   });
 
   // Prefer explicit theme markers. Otherwise match one native value to one visible text block.
@@ -688,6 +744,11 @@ function setup(form) {
       region.dataset.novaBound = 'true';
       region.addEventListener('click', event => {
         event.preventDefault();
+        if (!valuesLoaded && form.closest('[data-nova-wizard]').dataset.step === '3') {
+          pendingTarget = event.target;
+          status.textContent = 'Loading fields for this entry…';
+          return;
+        }
         const marker = event.target.closest('[data-nova-field]');
         const candidates = [...targets(region)].filter(([handle,nodes]) =>
           nodes.length === 1 && (marker ? nodes[0] === marker : nodes[0].contains(event.target)));
@@ -734,7 +795,7 @@ function setup(form) {
     frame.src = url;
   }
 
-  entry.addEventListener('change', () => { values = {}; }, true);
+  entry.addEventListener('change', () => { values = {}; valuesLoaded = false; pendingTarget = null; }, true);
   entry.addEventListener('change', load);
   field.addEventListener('change', selectTarget);
   frame.addEventListener('load', () => {

@@ -16,6 +16,7 @@
 .nova-publishing-app[data-step="2"] .nova-controls label:not(:first-of-type),
 .nova-publishing-app[data-step="2"] details,
 .nova-publishing-app[data-step="3"] .nova-example-picker,
+.nova-publishing-app[data-step="3"] .nova-example-search,
 .nova-publishing-app[data-step="3"] [data-next] {display:none;}
 .nova-editor {
   --nova-ink: #0b0b0c;
