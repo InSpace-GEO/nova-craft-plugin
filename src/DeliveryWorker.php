@@ -26,16 +26,37 @@ final class DeliveryWorker
                 ? ['due'=>$retry['due'],'http_status'=>$retry['http_status'] ?? null] : null];
     }
 
+    private static function readQueue(string $path,int $now,bool $locked = false): array
+    {
+        $state = json_decode(file_get_contents($path),true,64,JSON_THROW_ON_ERROR);
+        $changed = false;
+        // Older queues may already contain a delivery scheduled more than a day ahead.
+        foreach ($state['pending'] ?? [] as $id=>$job) {
+            if (($job['service_due'] ?? 0) - $now > 86400) {
+                $state['blocked'][$id] = $job + ['block_reason'=>'retry_after_out_of_bounds'];
+                unset($state['pending'][$id]);
+                $changed = true;
+            }
+        }
+        if ($changed && $locked) { self::save($path,$state); }
+        return $state;
+    }
+
+    private static function canRetry(array $job): bool
+    {
+        return ($job['block_reason'] ?? '') === 'retry_after_out_of_bounds' || ($job['service_due'] ?? $job['due']) <= time();
+    }
+
     public static function failedDeliveries(string $directory,string $origin,string $site): array
     {
         $path = self::queueDirectory($directory,$origin,$site).'/queue.json';
         if (!is_file($path)) { return []; }
-        $queue = json_decode(file_get_contents($path),true,64,JSON_THROW_ON_ERROR);
+        $queue = self::readQueue($path,time());
         $rows = [];
         foreach ($queue['pending'] + ($queue['blocked'] ?? []) as $id=>$job) {
             if (!$job['failures']) { continue; }
             $rows[] = ['id'=>$id,'failures'=>$job['failures'],'due'=>$job['due'],'error'=>$job['error'] ?? 'Delivery processing failed.',
-                'blocked'=>isset($queue['blocked'][$id]),'block_reason'=>$job['block_reason'] ?? null,'retry_allowed'=>($job['service_due'] ?? $job['due']) <= time()];
+                'blocked'=>isset($queue['blocked'][$id]),'block_reason'=>$job['block_reason'] ?? null,'retry_allowed'=>self::canRetry($job)];
         }
         return $rows;
     }
@@ -49,10 +70,10 @@ final class DeliveryWorker
         if (!$lock) { throw new RuntimeException('Cannot open worker lock.'); }
         try {
             if (!flock($lock,LOCK_EX | LOCK_NB)) { throw new RuntimeException('The worker is active. Refresh the delivery log and retry.'); }
-            $state = json_decode(file_get_contents($path),true,64,JSON_THROW_ON_ERROR);
+            $state = self::readQueue($path,time(),true);
             $job = $state['pending'][$id] ?? $state['blocked'][$id] ?? [];
             if (empty($job['failures'])) { throw new RuntimeException('This delivery is no longer waiting. Refresh the delivery log.'); }
-            if (($job['service_due'] ?? $job['due']) > time()) { throw new RuntimeException('Wait for the service retry deadline.'); }
+            if (!self::canRetry($job)) { throw new RuntimeException('Wait for the service retry deadline.'); }
             if (isset($state['blocked'][$id])) {
                 $state['pending'][$id] = ['item'=>$job['item'],'failures'=>0,'due'=>0];
                 unset($state['blocked'][$id]);
@@ -75,7 +96,7 @@ final class DeliveryWorker
         if (!flock($lock,LOCK_EX | LOCK_NB)) { fclose($lock); return ['busy'=>true]; }
         try {
             $path = $root.'/queue.json';
-            $state = is_file($path) ? json_decode(file_get_contents($path),true,64,JSON_THROW_ON_ERROR) : ['cursor'=>null,'pending'=>[]];
+            $state = is_file($path) ? self::readQueue($path,$now,true) : ['cursor'=>null,'pending'=>[]];
             if (!array_key_exists('cursor',$state) || ($state['cursor'] !== null && !DeliveryPage::decimalId($state['cursor'])) || !is_array($state['pending'] ?? null)) {
                 throw new RuntimeException('Delivery queue checkpoint is invalid.');
             }
@@ -146,8 +167,14 @@ final class DeliveryWorker
                         ? mb_substr($e->getMessage(),0,512) : 'Delivery processing failed.';
                     unset($state['pending'][$id]);
                     $conflict = $e instanceof ServiceReadError && in_array($e->getCode(),[409,412],true);
-                    if ($conflict || $job['failures'] >= 8) {
-                        $job['block_reason'] = $conflict ? 'remote_identity_conflict' : 'retry_limit';
+                    $reason = match (true) {
+                        $conflict => 'remote_identity_conflict',
+                        $job['service_due'] - $now > 86400 => 'retry_after_out_of_bounds',
+                        $job['failures'] >= 8 => 'retry_limit',
+                        default => null,
+                    };
+                    if ($reason !== null) {
+                        $job['block_reason'] = $reason;
                         $state['blocked'][$id] = $job;
                         $completed[] = ['delivery_id'=>$id,'status'=>'blocked','reason'=>$job['block_reason']];
                     } else {

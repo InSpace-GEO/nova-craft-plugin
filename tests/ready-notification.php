@@ -168,6 +168,32 @@ try {
     $failed = DeliveryWorker::failedDeliveries($limitedDirectory,$origin,$site);
     checkReady($attempts === 9 && !$failed[0]['blocked'] && $failed[0]['failures'] === 1);
     echo "Eight failed attempts require explicit resume, even after rediscovery. Resume resets the attempt count.\n";
+    $delayDirectory = $directory.'/long-delay';
+    Connection::handle($delayDirectory,$key,$settings+['posting_user_id'=>'test-user']);
+    $start = time();
+    $page = fn ($cursor)=>json_encode($cursor === null ? ['items'=>[$item,$second],'next_cursor'=>'1'] : ['items'=>[],'next_cursor'=>$cursor]);
+    $throttled = static function ($job) use ($item,$start) {
+        if ($job['id'] === $item['id']) { throw new ServiceReadError(503,gmdate(DATE_RFC7231,$start+86401)); }
+        throw new ServiceReadError(429,'86400');
+    };
+    $queue = DeliveryWorker::run($delayDirectory,$origin,$site,$page,$throttled,$start);
+    checkReady($queue['pending'] === 1 && $queue['retry_at'] === $start+86400);
+    $rows = array_column(Connection::handle($delayDirectory,$key,[])['failed_deliveries'],null,'id');
+    checkReady($rows[$item['id']]['block_reason'] === 'retry_after_out_of_bounds' && $rows[$item['id']]['retry_allowed']);
+    checkReady(!$rows[$second['id']]['blocked'] && !$rows[$second['id']]['retry_allowed']);
+    // Recreate the pre-upgrade queue, where an excessive delay was ordinary pending work.
+    $queueFile = glob($delayDirectory.'/workers/*/queue.json')[0];
+    $legacy = json_decode(file_get_contents($queueFile),true,flags:JSON_THROW_ON_ERROR);
+    $legacy['pending'][$item['id']] = $legacy['blocked'][$item['id']];
+    unset($legacy['pending'][$item['id']]['block_reason'],$legacy['blocked']);
+    file_put_contents($queueFile,json_encode($legacy,JSON_THROW_ON_ERROR));
+    DeliveryWorker::run($delayDirectory,$origin,$site,$page,$throttled,$start);
+    $migrated = json_decode(file_get_contents($queueFile),true,flags:JSON_THROW_ON_ERROR);
+    checkReady($migrated['blocked'][$item['id']]['block_reason'] === 'retry_after_out_of_bounds');
+    Connection::handle($delayDirectory,$key,$manual);
+    $queue = DeliveryWorker::run($delayDirectory,$origin,$site,$page,fn ($job)=>$job['id'],$start+1);
+    checkReady($queue['items'] === [$item['id']] && $queue['pending'] === 1 && $queue['retry_at'] === $start+86400);
+    echo "A delay over one day required review; explicit resume preserved the neighboring 24-hour deadline.\n";
     echo "Ready authentication, disabled intake, durable retry, concurrent wake and idle discovery passed\n";
 } finally {
     $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($directory,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::CHILD_FIRST);
