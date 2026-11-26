@@ -18,23 +18,24 @@ final class MatrixTargets
         return vsprintf('%s%s-%s-%s-%s-%s%s%s',str_split(bin2hex(substr($bytes,0,16)),4));
     }
 
-    public static function fields(array $capture,string $path = 'matrix:',string $label = ''): array
+    public static function fields(array $capture,string $path = 'matrix:',string $label = '',?\craft\models\FieldLayout $layout = null): array
     {
         $fields = [];
         foreach ($capture['matrixSources'] ?? [] as $parent=>$sources) {
             if ($parent === '@children') { continue; }
+            $parentName = $layout?->getFieldByHandle($parent)?->name ?? $parent;
             foreach ($sources as $i=>$source) {
                 $block = $capture['fields'][$parent]['value'][$i];
                 if (!$block['enabled']) { continue; }
                 $type = Craft::$app->getEntries()->getEntryType($block['typeUid']);
                 if (!$type) { continue; }
                 $prefix = $path.$parent.':'.$source.':';
-                $name = $label.$parent.' · '.($i+1).' · ';
+                $name = $label.$parentName.' · '.($i+1).' · ';
                 if ($type->hasTitleField) {
                     $fields[$prefix.'title'] = ['label'=>$name.'Title','sample'=>$block['title'],'optional'=>false];
                 }
                 $nested = $capture['matrixSources']['@children'][$source] ?? [];
-                if ($nested) { $fields += self::fields(['matrixSources'=>$nested,'fields'=>$block['fields']],$prefix,$name); }
+                if ($nested) { $fields += self::fields(['matrixSources'=>$nested,'fields'=>$block['fields']],$prefix,$name,$type->getFieldLayout()); }
                 foreach ($block['fields'] as $child=>$saved) {
                     $field = $type->getFieldLayout()->getFieldByHandle($child);
                     if ($saved['type'] === PlainText::class && $field instanceof PlainText && $field->layoutElement->uid === $saved['instance']) {

@@ -54,7 +54,7 @@ final class LayoutRules
     }
 
     /** Compile one saved scalar layout into the V3 request and its private native write map. */
-    private static function projection(array $layout, array $available, string $type, string $name, array $valueTypes): array
+    private static function projection(array $layout, array $available, string $type, string $name, array $valueTypes, array $labels): array
     {
         if (!$layout['revision'] || trim($name) === '' || mb_strlen($name) > 200) {
             throw new InvalidArgumentException('Choose a saved layout and a template name.');
@@ -81,7 +81,7 @@ final class LayoutRules
             }
             $id = 'field_' . hash('sha256', $handle);
             $targets[$id] = $handle;
-            $destinations[] = ['id'=>$id, 'label'=>$handle, 'purpose'=>$rule['label'] ?? $roles[$purpose],
+            $destinations[] = ['id'=>$id, 'label'=>mb_substr($labels[$handle] ?? $handle,0,200), 'purpose'=>$rule['label'] ?? $roles[$purpose],
                 'value_type'=>$valueTypes[$handle] ?? 'text', 'required'=>(!$available[$handle] || ($rule['required'] ?? false)), 'instructions'=>$rule['instructions']];
             if (in_array($purpose, ['title','h1','meta_description','content','top_content','bottom_content','image_alt'], true)) {
                 $hints[] = ['field_id'=>$id, 'source_fields'=>[$purpose]];
@@ -100,7 +100,7 @@ final class LayoutRules
     }
 
     /** A scope is a native design and locale/store binding supplied by the CMS. */
-    public static function handle(string $directory, array $scope, string $field, array $input, ?array $available = null, array $valueTypes = [], bool $shareDesign = false): array
+    public static function handle(string $directory, array $scope, string $field, array $input, ?array $available = null, array $valueTypes = [], bool $shareDesign = false, array $labels = []): array
     {
         $available ??= [$field => true];
         $type = $input['contentType'] ?? null;
@@ -135,7 +135,7 @@ final class LayoutRules
             $switchExample = $design !== null && isset($layout['source']) && $layout['source'] !== $scope;
             if ($operation === 'project') {
                 if ($switchExample) { throw new InvalidArgumentException('Save this example as the design before synchronizing.'); }
-                $projection = self::projection($layout, $available, $type, (string)($input['name'] ?? ''),$valueTypes);
+                $projection = self::projection($layout, $available, $type, (string)($input['name'] ?? ''),$valueTypes,$labels);
                 return $design === null ? $projection : $projection + ['design'=>$design,'source'=>$scope];
             }
             if ($operation === 'save' || $operation === 'saveLayout') {

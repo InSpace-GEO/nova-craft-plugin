@@ -139,6 +139,19 @@ try {
     checked($rebound['template_revision'] === $bound['template_revision']+1 && $resolve($urlDelivery)['instances'][$link] === 'previous-instance');
     $urlDelivery['configuration']['revision'] = $rebound['template_revision'];
     checked($resolve($urlDelivery)['instances'][$link] === 'replacement-instance' && !str_contains(file_get_contents($file),'replacement-instance'));
+    $named = LayoutRules::handle("$dir/layouts",$scope,$link,$project,$available,$types,false,[$link=>'Consultation link']);
+    checked($named['targets'] === $newProjection['targets']);
+    $newProjection['template'] = $named['template'];
+    $renamed = Connection::syncLayout($dir,$key,$replacement,$newProjection);
+    checked($renamed['template_revision'] === $rebound['template_revision']+1);
+    checked($renamed === Connection::syncLayout($dir,$key,$replacement,$newProjection));
+    checked($resolve($urlDelivery)['values'][$link] === 'https://example.org/test');
+    $urlDelivery['configuration']['revision'] = $renamed['template_revision'];
+    $urlDelivery['configuration']['fields'] = $named['template']['definition']['fields'];
+    checked($resolve($urlDelivery)['values'][$link] === 'https://example.org/test');
+    $urlDelivery['content'][$urlId] = 'invalid url';
+    try { $resolve($urlDelivery); throw new LogicException('Malformed link accepted'); }
+    catch (RuntimeException $e) { checked(str_contains($e->getMessage(),'Invalid value for "Consultation link"')); }
     $state = json_decode(file_get_contents($file),true);
     $state['template']['revision']++;
     file_put_contents($file,json_encode($state));

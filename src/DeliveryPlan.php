@@ -34,7 +34,7 @@ final class DeliveryPlan
             if (!is_string($id) || !isset($fields[$id]) || isset($seen[$id])) {
                 throw new RuntimeException('Unknown or repeated configuration field.');
             }
-            $target = $authority['targets'][$id];
+            $target = $fields[$id]['label'];
             foreach (['label','required','value_type','constraints'] as $key) {
                 if (($field[$key] ?? null) !== ($fields[$id][$key] ?? null)) {
                     throw new RuntimeException(sprintf('Field "%s" differs from template revision %d (setting "%s").',$target,$config['revision'],$key));
@@ -57,7 +57,7 @@ final class DeliveryPlan
         }
         if (count($seen) !== count($fields)) {
             $missing = array_key_first(array_diff_key($fields,$seen));
-            throw new RuntimeException(sprintf('The delivery configuration is missing field "%s" from template revision %d.',$authority['targets'][$missing],$config['revision']));
+            throw new RuntimeException(sprintf('The delivery configuration is missing field "%s" from template revision %d.',$fields[$missing]['label'],$config['revision']));
         }
         return ['origin'=>$origin,'scope'=>$authority['scope'],'values'=>$values,'omit_on_create'=>$authority['omissions']]
             + ($urlFields ? ['url_fields'=>$urlFields] : []) + ($emailFields ? ['email_fields'=>$emailFields] : [])

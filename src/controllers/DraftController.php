@@ -83,9 +83,14 @@ final class DraftController extends Controller
         $scope = [$entry->siteId, $entry->sectionId, $entry->typeId, $entry->id];
         $available = $entry->getType()->hasTitleField ? ['title'=>false] : [];
         $valueTypes = [];
+        $labels = ['title'=>'Entry title'];
         foreach ($entry->getFieldLayout()->getCustomFields() as $field) {
-            if ($field instanceof \craft\fields\Link && $field->showLabelField) { $available['label:'.$field->handle] = true; }
+            if ($field instanceof \craft\fields\Link && $field->showLabelField) {
+                $available['label:'.$field->handle] = true;
+                $labels['label:'.$field->handle] = $field->name.' · Link text';
+            }
             if ($type = NativeField::valueType($field)) {
+                $labels[$field->handle] = $field->name;
                 $valueTypes[$field->handle] = $type;
                 $element = $field->layoutElement;
                 $available[$field->handle] = !($element?->required ?? true);
@@ -98,24 +103,21 @@ final class DraftController extends Controller
             foreach ($entry->getFieldLayout()->getCustomFields() as $field) {
                 if (!$field instanceof \craft\fields\Matrix) { continue; }
                 $capture = \InSpace\NovaCraft\DraftWriter::captureExample($entry);
-                $matrix = \InSpace\NovaCraft\MatrixTargets::fields($capture ?? []);
+                $matrix = \InSpace\NovaCraft\MatrixTargets::fields($capture ?? [],layout:$entry->getFieldLayout());
                 break;
             }
             foreach ($matrix as $target=>$info) { $available[$target] = $info['optional']; }
             if (!isset($available[$handle]) && ($input['operation'] ?? '') === 'read') { $handle = array_key_first($available); }
             if (!isset($available[$handle])) { throw new \InvalidArgumentException('Choose a supported field on this entry.'); }
-            if (($input['operation'] ?? '') === 'sync') {
-                $projection = \InSpace\NovaCraft\Connection::layout($directory,$key,$scope,$handle,
-                    ['operation'=>'project','name'=>$entry->title]+$input,$available,$valueTypes);
+            $sync = ($input['operation'] ?? '') === 'sync';
+            $matrixLabels = array_map(static fn ($field)=>$field['label'],$matrix);
+            $request = $sync ? ['operation'=>'project','name'=>$entry->title]+$input : $input;
+            $layout = \InSpace\NovaCraft\Connection::layout($directory,$key,$scope,$handle,$request,$available,$valueTypes,$labels+$matrixLabels);
+            if ($sync) {
+                $projection = $layout;
                 if ((string)$projection['revision'] !== ($input['revision'] ?? null)) { throw new \RuntimeException('Reload the newer saved layout.'); }
                 $capture ??= \InSpace\NovaCraft\DraftWriter::captureExample($entry);
                 if ($capture !== null) { $projection['example'] = $capture; }
-                foreach ($projection['template']['definition']['fields'] as &$definition) {
-                    $target = $projection['targets'][$definition['id']];
-                    if (isset($matrix[$target])) { $definition['label'] = $matrix[$target]['label']; }
-                    if (str_starts_with($target,'label:')) { $definition['label'] = $entry->getFieldLayout()->getFieldByHandle(substr($target,6))->name.' · Link text'; }
-                }
-                unset($definition);
                 foreach (array_unique(array_merge(array_values($projection['targets']),$projection['omissions'])) as $target) {
                     if (isset($matrix[$target])) { $target = explode(':',$target)[1]; }
                     if (str_starts_with($target,'label:')) { $target = substr($target,6); }
@@ -125,7 +127,6 @@ final class DraftController extends Controller
                 }
                 return $this->asJson(\InSpace\NovaCraft\Connection::syncLayout($directory,$key,$scope,$projection) + ['exampleCaptured'=>$capture !== null]);
             }
-            $layout = \InSpace\NovaCraft\Connection::layout($directory,$key,$scope,$handle,$input,$available,$valueTypes);
             $samples = [];
             foreach (array_keys($available) as $handle) {
                 if (str_starts_with($handle,'label:')) {
@@ -137,7 +138,7 @@ final class DraftController extends Controller
                 if ($value instanceof \craft\fields\data\LinkData) { $value = $value->getUrl(); }
                 if (is_string($value) && $value !== '') { $samples[$handle] = $value; }
             }
-            return $this->asJson($layout + ['previewValues'=>$samples,'matrixLabels'=>array_map(static fn ($field)=>$field['label'],$matrix)]);
+            return $this->asJson($layout + ['previewValues'=>$samples,'matrixLabels'=>$matrixLabels]);
         } catch (\InvalidArgumentException|\RuntimeException $error) {
             Craft::$app->getResponse()->setStatusCode(422);
             return $this->asJson(['error'=>$error->getMessage()]);
