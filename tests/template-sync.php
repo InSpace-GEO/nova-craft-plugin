@@ -42,6 +42,7 @@ try {
     checked($state['settings'] === ['defaults'=>['informative'=>$other,'service'=>$first['template_id']],'routes'=>[$route],'revision'=>4]);
     LayoutRules::handle("$dir/layouts",$scope,'intro',['revision'=>'1','required'=>true,'instructions'=>'Use the local service name.']+$rules);
     $updated = LayoutRules::handle("$dir/layouts",$scope,'intro',$project);
+    $updated['template']['definition']['fields'][0]['constraints'] = ['max_length'=>4];
     $updated += ['design'=>$design,'source'=>$scope];
     checked($sync($updated)['template_revision'] === 2);
     try { $sync($projection); throw new LogicException('Older layout overwrote a newer synchronized layout'); }
@@ -59,6 +60,11 @@ try {
     $strict = $delivery;
     $strict['configuration']['revision'] = 2;
     $strict['configuration']['fields'][0]['required'] = true;
+    $strict['configuration']['fields'][0]['constraints'] = ['max_length'=>4];
+    $utf = str_repeat('é',4);
+    checked($resolve(['content'=>[$field['id']=>$utf]]+$strict)['values'] === ['intro'=>$utf]);
+    try { $resolve(['content'=>[$field['id']=>$utf.'x']]+$strict); throw new LogicException('Oversized text accepted'); }
+    catch (RuntimeException $e) { checked(str_contains($e->getMessage(),'4-character limit')); }
     checked($resolve($strict)['values'] === ['intro'=>'0']);
     try { $resolve(['content'=>[]]+$strict); throw new LogicException('Omitted required input was accepted'); }
     catch (RuntimeException $e) { checked($e->getMessage() === 'A required delivery value is missing for "intro" in template revision 2.'); }

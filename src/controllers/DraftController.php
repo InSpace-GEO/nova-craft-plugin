@@ -140,6 +140,14 @@ final class DraftController extends Controller
             $layout = \InSpace\NovaCraft\Connection::layout($directory,$key,$scope,$handle,$request,$available,$valueTypes,$labels+$matrixLabels);
             if ($sync) {
                 $projection = $layout;
+                foreach ($projection['template']['definition']['fields'] as $index=>$destination) {
+                    $target = $projection['targets'][$destination['id']];
+                    $limit = isset($matrix[$target]) ? ($matrix[$target]['characterLimit'] ?? null)
+                        : NativeField::characterLimit($entry->getFieldLayout()->getFieldByHandle($target));
+                    if ($limit !== null) {
+                        $projection['template']['definition']['fields'][$index]['constraints'] = ['max_length'=>$limit];
+                    }
+                }
                 if (isset($input['syncPrefix'])) {
                     if (!$route || $route['path_prefix'] !== $input['syncPrefix']) { throw new \RuntimeException('The section URL changed. Reload the layout before synchronizing.'); }
                     $projection['route'] = $route;

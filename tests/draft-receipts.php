@@ -41,6 +41,13 @@ try {
     $email = ['id'=>'email','label'=>'Contact','value_type'=>'email'] + $field;
     $contact = ['id'=>'appointment','label'=>'Afspraak'] + $email;
     $caption = ['id'=>'caption','label'=>'Button text']+$field;
+    $bounded = clone $example->getFieldLayout()->getFieldByHandle('bodyHeading');
+    $bounded->charLimit = 120;
+    $bounded->byteLimit = 250;
+    if (\InSpace\NovaCraft\NativeField::characterLimit($bounded) !== null) { throw new RuntimeException('Misreported a Craft byte limit as characters.'); }
+    $bounded->byteLimit = null;
+    $field['constraints'] = ['max_length'=>\InSpace\NovaCraft\NativeField::characterLimit($bounded)];
+    if ($field['constraints']['max_length'] !== 120) { throw new RuntimeException('Missing native Craft character limit.'); }
     $fields = [$field,$caption,$link,$email,$contact];
     $delivery['configuration'] = ['id'=>$template,'revision'=>1,'page_type'=>'service','name'=>'Region','groups'=>[],'fields'=>$fields];
     $delivery['content'] = ['heading'=>'Lokale inspectie','link'=>'https://example.org/advies','email'=>'inspectie@example.test','appointment'=>'eerste@example.test'];

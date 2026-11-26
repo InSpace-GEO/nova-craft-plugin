@@ -26,6 +26,14 @@ final class NativeField
         return $field instanceof PlainText ? 'text' : null;
     }
 
+    public static function characterLimit(?\craft\base\FieldInterface $field): ?int
+    {
+        // Craft gives byte limits precedence. Posting-service limits are measured in characters.
+        if (!$field instanceof PlainText || $field->byteLimit !== null) { return null; }
+        $limit = $field->charLimit;
+        return $limit !== null && $limit > 0 && $limit <= 100000 ? $limit : null;
+    }
+
     public static function validUrl(string $value): bool
     {
         $parts = parse_url($value);

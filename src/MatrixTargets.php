@@ -52,7 +52,7 @@ final class MatrixTargets
                             $sample = $link?->getUrl();
                         }
                         $fields[$prefix.$child] = ['label'=>$name.$field->name,'sample'=>$sample,
-                            'type'=>$typeName,'optional'=>!$field->layoutElement->required];
+                            'type'=>$typeName,'optional'=>!$field->layoutElement->required,'characterLimit'=>NativeField::characterLimit($field)];
                     }
                 }
             }
