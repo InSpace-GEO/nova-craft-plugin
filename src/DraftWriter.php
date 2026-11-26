@@ -11,6 +11,18 @@ use RuntimeException;
 
 final class DraftWriter
 {
+    private static function saveError(Entry $entry,string $fallback): RuntimeException
+    {
+        // Validators can include submitted content in their messages. Use the layout's own labels.
+        $known = $entry->attributeLabels();
+        $fields = [];
+        foreach (array_keys($entry->getErrors()) as $attribute) {
+            $handle = str_starts_with($attribute,'field:') ? substr($attribute,6) : $attribute;
+            if (isset($known[$handle])) { $fields[$handle] = $known[$handle]; }
+        }
+        return new RuntimeException($fields ? $fallback.' Review the following fields: '.implode(', ',$fields).'.' : $fallback);
+    }
+
     public static function siteOwnsUrl(int $siteId,string $url,array $sites): bool
     {
         $destination = parse_url($url);
@@ -293,7 +305,7 @@ final class DraftWriter
                         $draft->setFieldValues(self::restoreFields($draft,$matrixFields,$plan['example']['matrixSources']));
                     }
                     if (!Craft::$app->getDrafts()->saveElementAsDraft($draft,$actor->id)) {
-                        throw new RuntimeException('Craft could not save the captured design as a draft.');
+                        throw self::saveError($draft,'Craft could not save the captured design as a draft.');
                     }
                 } else {
                     $draft = $elements->duplicateElement($example,$attributes+['uid'=>$record['uid']],false,true);
@@ -309,7 +321,7 @@ final class DraftWriter
                     $draft->enabled = true;
                     $draft->setEnabledForSite(true);
                     $draft->postDate = \craft\helpers\DateTimeHelper::now();
-                    if (!$draft->validate()) { throw new RuntimeException('Craft validation failed for the live entry.'); }
+                    if (!$draft->validate()) { throw self::saveError($draft,'Craft validation failed for the live entry.'); }
                     $published = Craft::$app->getDrafts()->applyDraft($draft);
                     $draft = Entry::find()->id($published->id)->siteId($example->siteId)->one();
                     if (!$draft || !$draft->getIsCanonical() || $draft->getStatus() !== Entry::STATUS_LIVE) {
@@ -403,15 +415,15 @@ final class DraftWriter
                     $entry->postDate = \craft\helpers\DateTimeHelper::now();
                 }
             }
-            if (!$entry->validate()) { throw new RuntimeException('Craft validation failed for the updated entry.'); }
+            if (!$entry->validate()) { throw self::saveError($entry,'Craft validation failed for the updated entry.'); }
             $record['pending'] = ['identity'=>$identity,'before'=>$digest];
             self::store($path,$record);
             return Craft::$app->getDb()->transaction(static function () use ($entry,$publish,$live,$plan,$blockEdits) {
                 $uri = $entry->uri;
                 foreach ($blockEdits as $block) {
-                    if (!Craft::$app->getElements()->saveElement($block)) { throw new RuntimeException('Craft could not save the Matrix block.'); }
+                    if (!Craft::$app->getElements()->saveElement($block)) { throw self::saveError($block,'Craft could not save the Matrix block.'); }
                 }
-                if (!Craft::$app->getElements()->saveElement($entry)) { throw new RuntimeException('Craft could not save the updated entry.'); }
+                if (!Craft::$app->getElements()->saveElement($entry)) { throw self::saveError($entry,'Craft could not save the updated entry.'); }
                 if ($publish && !$live) { Craft::$app->getDrafts()->applyDraft($entry); }
                 return self::verifyUpdate($entry,$uri,$plan,$publish);
             });

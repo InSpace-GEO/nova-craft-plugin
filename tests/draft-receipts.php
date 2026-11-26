@@ -241,6 +241,28 @@ try {
     try { $apply($secondVersion); throw new LogicException('Creation permission allowed an update to a live entry.'); }
     catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'live entry updates')) { throw $e; } }
     \InSpace\NovaCraft\Connection::handle($dir,$key,$settings+['publication_mode'=>'delivery_updates']);
+    // Simulate a site's custom entry validator rejecting an update, including its submitted value in the error.
+    $reject = static function ($event) use ($publicId) {
+        $entry = $event->sender;
+        if ((string)$entry->id === $publicId && $entry->bodyHeading === 'Vervolgadvies') {
+            $entry->addError('field:bodyHeading','Unacceptable content: '.$entry->bodyHeading);
+        }
+    };
+    \yii\base\Event::on(Entry::class,Entry::EVENT_AFTER_VALIDATE,$reject);
+    try {
+        $queue = $dir.'/validation-test';
+        $item = array_intersect_key($secondVersion,$listing)+['created_at'=>$listing['created_at']];
+        \InSpace\NovaCraft\DeliveryWorker::run($queue,$origin,$site,
+            fn ($cursor)=>json_encode(['items'=>[$item],'next_cursor'=>'1']),fn ($job)=>$apply($secondVersion));
+        $failure = \InSpace\NovaCraft\DeliveryWorker::failedDeliveries($queue,$origin,$site)[0]['error'] ?? '';
+        $saved = Entry::find()->id($publicId)->siteId($example->siteId)->one();
+        $label = $example->getFieldLayout()->getFieldByHandle('bodyHeading')->name;
+        if (!str_contains($failure,$label) || str_contains($failure,'Vervolgadvies') || $saved->bodyHeading !== 'Lokale inspectie') {
+            throw new RuntimeException('The native validation failure did not preserve the live entry and identify its field in the delivery log.');
+        }
+    } finally {
+        \yii\base\Event::off(Entry::class,Entry::EVENT_AFTER_VALIDATE,$reject);
+    }
     if ($apply($secondVersion) !== $publicId || $apply($secondVersion) !== $publicId) { throw new RuntimeException('Update changed native ID.'); }
     $current = Entry::find()->id($publicId)->siteId($example->siteId)->one();
     $guest = file_get_contents('http://127.0.0.1/'.$uri.'-public',false,stream_context_create(['http'=>['header'=>"Host: localhost:18751\r\n",'follow_location'=>0]]));
