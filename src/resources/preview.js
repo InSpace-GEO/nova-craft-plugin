@@ -59,6 +59,11 @@ function setupConnection(shell) {
       const log = panel.querySelector('[data-delivery-log]');
       const failed = panel.querySelector('[data-failed-deliveries]');
       const discovery = panel.querySelector('[data-discovery-retry]');
+      const completed = panel.querySelector('[data-discovery-completed]');
+      completed.hidden = !result.has_token;
+      completed.textContent = result.discovery_completed_at
+        ? 'Last completed delivery check: ' + new Date(result.discovery_completed_at * 1000).toLocaleString()
+        : 'No completed delivery check recorded for this connection.';
       const delay = result.discovery_retry;
       discovery.hidden = !delay;
       if (delay) {

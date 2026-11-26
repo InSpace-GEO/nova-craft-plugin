@@ -83,6 +83,8 @@ try {
     checkReady($cursors === [null,'1','2','2']);
     checkReady($writes === [$item['id'],$second['id'],$item['id']] && !ReadyWake::pending($path));
     echo "One signed wake processed the next discovery page while an earlier item waited for retry.\n";
+    $completed = Connection::handle($directory,$key,[])['discovery_completed_at'];
+    checkReady(is_int($completed));
     $attempts = 0;
     $limited = function ($cursor) use (&$attempts) {
         if (++$attempts === 1) { throw new ServiceReadError(429,'120'); }
@@ -92,6 +94,7 @@ try {
     checkReady($notify($body) === 202);
     ReadyWake::drain($path,fn () => $retry(2000));
     checkReady(Connection::handle($directory,$key,[])['discovery_retry'] === ['due'=>2120,'http_status'=>429]);
+    checkReady(Connection::handle($directory,$key,[])['discovery_completed_at'] === $completed);
     checkReady(!ReadyWake::due($path,2119) && ReadyWake::due($path,2120));
     checkReady($notify($body) === 202);
     checkReady(ReadyWake::due($path,2001));
@@ -100,6 +103,8 @@ try {
     ReadyWake::drain($path,fn () => $retry(2120));
     checkReady($attempts === 2 && !ReadyWake::pending($path));
     checkReady(Connection::handle($directory,$key,[])['discovery_retry'] === null && $attempts === 2);
+    checkReady(Connection::handle($directory,$key,[])['discovery_completed_at'] === 2120);
+    checkReady(DeliveryWorker::discoveryStatus($directory,$origin,'other-site','')['discovery_completed_at'] === null);
     checkReady(!ReadyWake::due($path,2200));
     checkReady((new ServiceReadError(503,gmdate(DATE_RFC7231,2200)))->retryAt(2100) === 2200);
     checkReady((new ServiceReadError(429,str_repeat('9',32)))->retryAt(2100) === PHP_INT_MAX);

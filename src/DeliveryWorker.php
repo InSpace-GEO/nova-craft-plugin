@@ -20,8 +20,10 @@ final class DeliveryWorker
     public static function discoveryStatus(string $directory,string $origin,string $site,string $generation): array
     {
         $file = self::queueDirectory($directory,$origin,$site).'/queue.json';
-        $retry = is_file($file) ? (json_decode(file_get_contents($file),true)['discovery_retry'] ?? []) : [];
-        return ['discovery_auth_status'=>($retry['generation'] ?? null) === $generation ? ($retry['auth_status'] ?? null) : null,
+        $state = is_file($file) ? json_decode(file_get_contents($file),true) : [];
+        $retry = $state['discovery_retry'] ?? [];
+        return ['discovery_completed_at'=>$state['discovery_completed_at'] ?? null,
+            'discovery_auth_status'=>($retry['generation'] ?? null) === $generation ? ($retry['auth_status'] ?? null) : null,
             'discovery_retry'=>isset($retry['due']) && !isset($retry['auth_status'])
                 ? ['due'=>$retry['due'],'http_status'=>$retry['http_status'] ?? null] : null];
     }
@@ -143,11 +145,12 @@ final class DeliveryWorker
                     $state['pending'][$id] = ['item'=>$item,'failures'=>$queued['failures'] ?? 0,'due'=>0];
                 }
                 $state['cursor'] = $page['next_cursor'];
-                if (!$page['items'] && $wake !== null) { $state['discovered_wake'] = $wake; }
-                if ($page['items'] || $wake !== null || isset($state['discovery_retry'])) {
-                    unset($state['discovery_retry']);
-                    self::save($path,$state);
+                if (!$page['items']) {
+                    $state['discovery_completed_at'] = $now;
+                    if ($wake !== null) { $state['discovered_wake'] = $wake; }
                 }
+                unset($state['discovery_retry']);
+                self::save($path,$state);
             }
             $processed = 0;
             $completed = [];
