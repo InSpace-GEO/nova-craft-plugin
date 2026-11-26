@@ -51,7 +51,11 @@ try {
     $folder = $dir.'/templates/'.hash('sha256',json_encode([$origin,$site],JSON_THROW_ON_ERROR));
     mkdir($folder,0700,true);
     file_put_contents($folder.'/'.$template.'-1.json',json_encode($authority,JSON_THROW_ON_ERROR));
-    $bytes = json_encode($delivery,JSON_THROW_ON_ERROR);
+    $omitted = ['omissions'=>[...$authority['omissions'],'adviesBeelden','demoArtikelen','adviesThemas']]+$authority;
+    file_put_contents($folder.'/'.$template.'-3.json',json_encode($omitted,JSON_THROW_ON_ERROR));
+    $draftDelivery = $delivery;
+    $draftDelivery['configuration']['revision'] = 3;
+    $bytes = json_encode($draftDelivery,JSON_THROW_ON_ERROR);
     $deliver = fn () => \InSpace\NovaCraft\Connection::deliverDraft($dir,$key,$origin,$site,$bytes,(string)$actor->id,$attempt,'"'.hash('sha256',$bytes).'"');
     $listing = ['id'=>$delivery['id'],'content_item_version_id'=>$delivery['content_item_version_id'],
         'source_sha256'=>$delivery['source_sha256'],'created_at'=>'2026-01-01T00:00:00Z'];
@@ -86,6 +90,11 @@ try {
     $id = $run();
     if ($id !== $deliver() || !$draft || !$draft->getIsUnpublishedDraft() || (string)$draft->id !== $id || $draft->bodyHeading !== 'Lokale inspectie') {
         throw new RuntimeException('Receipt recovery produced a different native draft.');
+    }
+    foreach (['adviesBeelden','demoArtikelen','adviesThemas'] as $handle) {
+        if (!$example->getFieldValue($handle)->exists() || $draft->getFieldValue($handle)->status(null)->exists()) {
+            throw new RuntimeException('The receipted draft did not omit the populated example relationship.');
+        }
     }
     $history = json_decode(file_get_contents($dir.'/history'),true,flags:JSON_THROW_ON_ERROR);
     if (array_column($history,'kind') !== ['received_complete','received_complete','received_complete','publication_succeeded','publication_succeeded']
