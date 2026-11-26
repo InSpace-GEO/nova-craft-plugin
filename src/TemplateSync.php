@@ -23,6 +23,14 @@ final class TemplateSync
         return array_map([self::class,'canonical'], $value);
     }
 
+    private static function routeSet(array $routes): array
+    {
+        // Posting-service matches the longest prefix regardless of the order returned by its API.
+        $rows = array_map(static fn ($row)=>json_encode(self::canonical($row),JSON_THROW_ON_ERROR),$routes);
+        sort($rows,SORT_STRING);
+        return $rows;
+    }
+
     private static function request(array $connection, string $method, string $path, ?array $data = null, ?string $etag = null): array
     {
         $url = $connection['base_url'].'/v1/sites/'.$connection['site_id'].$path;
@@ -82,6 +90,7 @@ final class TemplateSync
         }
         [$settings, $settingsTag] = self::request($connection, 'GET', '/template-defaults');
         if (!is_array($settings['defaults'] ?? null)) { throw new RuntimeException('Invalid remote template defaults.'); }
+        if (array_key_exists('routes',$settings) && !is_array($settings['routes'])) { throw new RuntimeException('Invalid remote template routes.'); }
         $selected = $settings['defaults'][$type] ?? null;
         $id = $local['id'] ?? null;
         if ($route !== null) {
@@ -147,9 +156,18 @@ final class TemplateSync
             else { $settings['routes'][] = $route + ['page_type'=>$type,'template_id'=>$id]; }
             $change = ['defaults'=>(object)$settings['defaults']];
             if (isset($settings['routes'])) { $change['routes'] = $settings['routes']; }
-            [$confirmed] = self::request($connection,'PUT','/template-defaults',$change,$settingsTag);
-            if (self::canonical($confirmed['defaults'] ?? null) !== self::canonical($settings['defaults'])
-                || self::canonical($confirmed['routes'] ?? []) !== self::canonical($settings['routes'] ?? [])) {
+            try {
+                [$confirmed] = self::request($connection,'PUT','/template-defaults',$change,$settingsTag);
+            } catch (RuntimeException|\JsonException $error) {
+                // A lost acknowledgment can follow a committed assignment. Reconcile without a second PUT.
+                if ($error instanceof RuntimeException && $error->getCode() >= 400 && $error->getCode() < 500) { throw $error; }
+                [$confirmed] = self::request($connection,'GET','/template-defaults');
+            }
+            if ($confirmed['revision'] !== $settings['revision'] + 1
+                || self::canonical($confirmed['defaults'] ?? null) !== self::canonical($settings['defaults'])
+                || (array_key_exists('routes',$confirmed) && !is_array($confirmed['routes']))
+                || (isset($settings['routes']) && !isset($confirmed['routes']))
+                || self::routeSet($confirmed['routes'] ?? []) !== self::routeSet($settings['routes'] ?? [])) {
                 throw new RuntimeException('Posting-service did not confirm the selected defaults and routes.');
             }
         }

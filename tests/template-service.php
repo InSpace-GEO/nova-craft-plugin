@@ -17,14 +17,25 @@ if ($path === '/templates' && $method === 'POST' && !$state['template']) {
     $record = $state[$key];
     if ($method === 'PUT') {
         if (($_SERVER['HTTP_IF_MATCH'] ?? '') !== '"'.$record['revision'].'"') { http_response_code(412); exit; }
+        if ($key === 'settings' && is_file($file.'.reject-next')) {
+            unlink($file.'.reject-next');
+            http_response_code(503);
+            exit;
+        }
         $record = $data + ['revision'=>$record['revision']+1] + $record;
         $state[$key] = $record;
     }
 } else { http_response_code(409); exit; }
 file_put_contents($file, json_encode($state));
+if ($method === 'PUT' && $path === '/template-defaults' && is_file($file.'.lose-ack')) {
+    unlink($file.'.lose-ack');
+    http_response_code(503);
+    exit;
+}
 header('ETag: "'.$record['revision'].'"');
 if ($method === 'GET' && $path === '/template-defaults' && ($_SERVER['HTTP_X_NOVA_INCLUDE_TEMPLATE_ROUTES'] ?? '') !== '1') {
     unset($record['routes']);
 }
 header('Content-Type: application/json');
+if ($method === 'GET' && isset($record['routes'])) { $record['routes'] = array_reverse($record['routes']); }
 echo json_encode($record);

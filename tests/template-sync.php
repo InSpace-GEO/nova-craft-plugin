@@ -165,8 +165,15 @@ try {
     Connection::handle($root,$key,$credentials);
     $section = ['route'=>['path_prefix'=>'/shop/zonadvies/','installation_path'=>'/shop/']]+$projection;
     $syncSection = fn () => Connection::syncLayout($root,$key,$scope,$section);
+    touch($file.'.reject-next');
+    try { $syncSection(); throw new LogicException('Reported success for an uncommitted route'); }
+    catch (RuntimeException $e) { checked(str_contains($e->getMessage(),'did not confirm')); }
+    $beforeRetry = json_decode(file_get_contents($file),true);
+    checked($beforeRetry['settings'] === $seed['settings']);
+    touch($file.'.lose-ack');
     $registered = $syncSection();
     $saved = json_decode(file_get_contents($file),true);
+    checked($saved['template'] === $beforeRetry['template'] && $saved['settings']['revision'] === 8 && !is_file($file.'.lose-ack'));
     checked($saved['settings']['defaults'] === $defaults && $saved['settings']['routes'] === [
         $existing,$section['route']+['page_type'=>'service','template_id'=>$registered['template_id']]]);
     checked($syncSection() === $registered && json_decode(file_get_contents($file),true) === $saved);
