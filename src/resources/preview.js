@@ -183,6 +183,7 @@ function setupRules(form) {
   const required = form.querySelector('[data-require-value]');
   const label = form.elements.customPurpose;
   const save = form.querySelector('[data-save-layout]');
+  const sectionSync = form.querySelector('[data-sync-section]');
   const reload = form.querySelector('[data-reload-rule]');
   const status = form.querySelector('[data-rule-status]');
   const seo = form.querySelector('[data-seo-fields]');
@@ -284,6 +285,8 @@ function setupRules(form) {
     if ([...field.options].some(option => option.value === previous)) field.value = previous;
   }
   function renderField() {
+    sectionSync.hidden = !model?.sectionPrefix;
+    if (model?.sectionPrefix) sectionSync.textContent = 'Sync for ' + model.sectionPrefix;
     if (!model) return;
     const handle = field.value;
     const current = rule(handle);
@@ -454,6 +457,7 @@ function setupRules(form) {
       }
       if (seq !== ticket && operation === 'read') return;
       next.matrixLabels = result.matrixLabels;
+      next.sectionPrefix = result.sectionPrefix;
       next.layoutOwner = result.layoutOwner;
       if (active === identity && owner !== result.layoutOwner) {
         if (operation === 'reload') edits.delete(identity);
@@ -500,7 +504,7 @@ function setupRules(form) {
   });
   save.onclick = () => load('saveLayout');
   const sync = form.querySelector('[data-sync-layout]');
-  sync.onclick = async () => {
+  async function synchronize(prefix) {
     if (!model?.revision || model.differentExample || model.conflict || model.busy || Object.keys(model.changes).length || Object.keys(model.repairs).length) {
       status.textContent = 'Save this layout before synchronizing it.';
       return;
@@ -508,11 +512,12 @@ function setupRules(form) {
     const identity = scope();
     const data = new FormData(form);
     data.set('operation','sync');
+    if (prefix) data.set('syncPrefix',prefix);
     data.set('revision',String(model.revision));
     data.set('layoutOwner',model.layoutOwner);
     data.set('contentType',type.value);
     if (form.dataset.ruleAction) data.set('action',form.dataset.ruleAction);
-    sync.disabled = true;
+    sync.disabled = sectionSync.disabled = true;
     status.textContent = 'Synchronizing the saved layout…';
     try {
       const response = await fetch(form.dataset.ruleUrl,{method:'POST',body:data,credentials:'same-origin',
@@ -521,12 +526,15 @@ function setupRules(form) {
       if (!response.ok || !result.template_id) throw Error(result.error || 'Could not synchronize the layout.');
       if (scope() === identity) {
         status.textContent = 'Synchronized layout revision ' + result.layout_revision + ' · Template revision ' + result.template_revision;
+        if (prefix) status.textContent += ' · ' + prefix;
         if (result.exampleCaptured === false) status.textContent += '. This layout contains fields that Craft duplicates from the live entry. Keep the example available for deliveries.';
       }
     } catch (error) {
       if (scope() === identity) status.textContent = error.message;
-    } finally { sync.disabled = false; }
-  };
+    } finally { sync.disabled = sectionSync.disabled = false; }
+  }
+  sync.onclick = () => synchronize();
+  sectionSync.onclick = () => { if (model?.sectionPrefix) synchronize(model.sectionPrefix); };
   reload.onclick = () => {
     if (model?.edited && !confirm('Discard unsaved changes and reload the saved layout?')) return;
     load('reload');

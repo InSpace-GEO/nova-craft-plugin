@@ -11,6 +11,20 @@ use yii\web\Response;
 
 final class DraftController extends Controller
 {
+    private function sectionRoute(Entry $entry): ?array
+    {
+        $section = $entry->getSection();
+        $settings = $section->getSiteSettings()[$entry->siteId] ?? null;
+        if ($section->type !== \craft\models\Section::TYPE_CHANNEL || !$settings?->hasUrls
+            || !preg_match('~^((?:[A-Za-z0-9_-]+/)+)\{slug\}$~D',(string)$settings->uriFormat,$match)) { return null; }
+        $base = rtrim($entry->getSite()->getBaseUrl(),'/');
+        if ($entry->getUrl() !== $base.'/'.$match[1].$entry->slug) { return null; }
+        $path = parse_url($base,PHP_URL_PATH) ?? '';
+        if (!preg_match('~^(?:/[A-Za-z0-9_-]+)*$~D',$path)) { return null; }
+        $prefix = $path.'/'.$match[1];
+        return strlen($prefix) <= 512 ? ['path_prefix'=>$prefix,'installation_path'=>$path.'/'] : null;
+    }
+
     public function actionExamples(): Response
     {
         $this->requireCpRequest();
@@ -110,11 +124,16 @@ final class DraftController extends Controller
             if (!isset($available[$handle]) && ($input['operation'] ?? '') === 'read') { $handle = array_key_first($available); }
             if (!isset($available[$handle])) { throw new \InvalidArgumentException('Choose a supported field on this entry.'); }
             $sync = ($input['operation'] ?? '') === 'sync';
+            $route = $this->sectionRoute($entry);
             $matrixLabels = array_map(static fn ($field)=>$field['label'],$matrix);
             $request = $sync ? ['operation'=>'project','name'=>$entry->title]+$input : $input;
             $layout = \InSpace\NovaCraft\Connection::layout($directory,$key,$scope,$handle,$request,$available,$valueTypes,$labels+$matrixLabels);
             if ($sync) {
                 $projection = $layout;
+                if (isset($input['syncPrefix'])) {
+                    if (!$route || $route['path_prefix'] !== $input['syncPrefix']) { throw new \RuntimeException('The section URL changed. Reload the layout before synchronizing.'); }
+                    $projection['route'] = $route;
+                }
                 if ((string)$projection['revision'] !== ($input['revision'] ?? null)) { throw new \RuntimeException('Reload the newer saved layout.'); }
                 $capture ??= \InSpace\NovaCraft\DraftWriter::captureExample($entry);
                 if ($capture !== null) { $projection['example'] = $capture; }
@@ -138,7 +157,7 @@ final class DraftController extends Controller
                 if ($value instanceof \craft\fields\data\LinkData) { $value = $value->getUrl(); }
                 if (is_string($value) && $value !== '') { $samples[$handle] = $value; }
             }
-            return $this->asJson($layout + ['previewValues'=>$samples,'matrixLabels'=>$matrixLabels]);
+            return $this->asJson($layout + ['previewValues'=>$samples,'matrixLabels'=>$matrixLabels,'sectionPrefix'=>$route['path_prefix'] ?? null]);
         } catch (\InvalidArgumentException|\RuntimeException $error) {
             Craft::$app->getResponse()->setStatusCode(422);
             return $this->asJson(['error'=>$error->getMessage()]);

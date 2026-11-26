@@ -71,7 +71,10 @@ final class TemplateSync
         $owner = hash('sha256', json_encode([$connection['base_url'], $connection['site_id']], JSON_THROW_ON_ERROR));
         $dir = "$root/templates/$owner";
         if (!is_dir($dir) && !mkdir($dir, 0700, true) && !is_dir($dir)) { throw new RuntimeException('Cannot create template storage.'); }
-        $file = $dir.'/layout-'.hash('sha256', json_encode([$projection['design'] ?? $scope,$type], JSON_THROW_ON_ERROR)).'.json';
+        $route = $projection['route'] ?? null;
+        $binding = [$projection['design'] ?? $scope,$type];
+        if ($route !== null) { $binding[] = $route; }
+        $file = $dir.'/layout-'.hash('sha256', json_encode($binding, JSON_THROW_ON_ERROR)).'.json';
         $local = is_file($file) ? json_decode(file_get_contents($file), true, flags: JSON_THROW_ON_ERROR) : [];
         if (($local['layout_revision'] ?? 0) > $projection['revision']) {
             throw new RuntimeException('A newer local layout revision was already synchronized.');
@@ -80,7 +83,17 @@ final class TemplateSync
         if (!is_array($settings['defaults'] ?? null)) { throw new RuntimeException('Invalid remote template defaults.'); }
         $selected = $settings['defaults'][$type] ?? null;
         $id = $local['id'] ?? null;
-        if ($selected !== null && $selected !== $id) { throw new RuntimeException('Another template is the default for this content type. Review that assignment first.'); }
+        if ($route !== null) {
+            if (!is_array($settings['routes'] ?? null)) { throw new RuntimeException('Posting-service did not return URL routing settings.'); }
+            $selected = null;
+            foreach ($settings['routes'] as $row) {
+                if ($row['page_type'] !== $type || $row['path_prefix'] !== $route['path_prefix']) { continue; }
+                if ($row['template_id'] !== $id || ($row['installation_path'] ?? null) !== $route['installation_path']) {
+                    throw new RuntimeException('Another mapping owns this section URL. Review the existing route before synchronizing.');
+                }
+                $selected = $id;
+            }
+        } elseif ($selected !== null && $selected !== $id) { throw new RuntimeException('Another template is the default for this content type. Review that assignment first.'); }
         if (!$id) {
             if (!empty($local['creating'])) { throw new RuntimeException('A previous creation has no confirmed template ID. Reconcile it before retrying.'); }
             self::store($file, ['creating'=>true,'projection'=>$projection,'scope'=>$scope]);
@@ -129,11 +142,12 @@ final class TemplateSync
         } else { self::store($frozen, $authority); }
         self::store($file, ['id'=>$id,'revision'=>$remote['revision'],'layout_revision'=>$projection['revision'],'omissions'=>$projection['omissions'],'source'=>$scope,'example_hash'=>$exampleHash,'instances'=>$projection['instances'] ?? []]);
         if ($selected === null) {
-            $settings['defaults'][$type] = $id;
-            $change = ['defaults'=>$settings['defaults']];
+            if ($route === null) { $settings['defaults'][$type] = $id; }
+            else { $settings['routes'][] = $route + ['page_type'=>$type,'template_id'=>$id]; }
+            $change = ['defaults'=>(object)$settings['defaults']];
             if (isset($settings['routes'])) { $change['routes'] = $settings['routes']; }
             [$confirmed] = self::request($connection,'PUT','/template-defaults',$change,$settingsTag);
-            if (self::canonical($confirmed['defaults'] ?? null) !== self::canonical($change['defaults'])
+            if (self::canonical($confirmed['defaults'] ?? null) !== self::canonical($settings['defaults'])
                 || self::canonical($confirmed['routes'] ?? []) !== self::canonical($settings['routes'] ?? [])) {
                 throw new RuntimeException('Posting-service did not confirm the selected defaults and routes.');
             }
