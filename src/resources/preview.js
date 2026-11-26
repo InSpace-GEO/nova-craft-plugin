@@ -755,7 +755,28 @@ function setup(form) {
     const relationKey = (href,title) => JSON.stringify([href,normalize(title)]);
     const linkFields = new Set([...field.options].filter(option => option.dataset.valueType === 'url').map(option => option.value));
     const emailFields = new Set([...field.options].filter(option => option.dataset.valueType === 'email').map(option => option.value));
+    const richIndex = new Map();
     for (const [handle, value] of Object.entries(values)) {
+      if (handle.startsWith('rich:')) {
+        const [,parent,tag] = handle.split(':');
+        if (!/^(h[1-6]|p|li|strong|em|a|figcaption|th|td)$/.test(tag)) continue;
+        if (!richIndex.has(tag)) {
+          const index = new Map();
+          for (const node of region.querySelectorAll(tag)) {
+            if (node.childElementCount || node.closest('nav,footer,[hidden],[aria-hidden="true"]') || !node.getClientRects().length) continue;
+            const key = normalize(node.textContent);
+            if (!index.has(key)) index.set(key,[]);
+            index.get(key).push(node);
+          }
+          richIndex.set(tag,index);
+        }
+        const matches = (richIndex.get(tag).get(normalize(value)) || []).filter(node=>{
+          const marker = node.closest('[data-nova-field]');
+          return !marker || marker.dataset.novaField === parent;
+        });
+        if (matches.length === 1) byHandle.set(handle,matches);
+        continue;
+      }
       if (Array.isArray(value)) {
         if (!marked.has(handle)) for (const related of value) {
           if (related.asset) {
@@ -885,7 +906,9 @@ function setup(form) {
           return;
         }
         const marker = event.target.closest('[data-nova-field]');
-        const candidates = [...targets(region)].filter(([handle,nodes]) =>
+        const inventory = [...targets(region)];
+        const rich = inventory.filter(([handle,nodes])=>handle.startsWith('rich:') && nodes.includes(event.target));
+        const candidates = rich.length ? rich : inventory.filter(([handle,nodes]) =>
           nodes.some(node => marker ? node === marker : node.contains(event.target)));
         if (candidates.length === 2) {
           const label = candidates.find(([handle]) => handle.startsWith('label:'));

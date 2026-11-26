@@ -152,9 +152,10 @@ final class DraftWriter
     }
 
     /** Resolve native ownership before creating or updating a delivery target. */
-    public static function create(string $directory, array $delivery, array $plan, string $actorId, bool $allowPublish = false, bool $allowLiveUpdates = false, ?bool &$updated = null): string
+    public static function create(string $directory, array $delivery, array $plan, string $actorId, bool $allowPublish = false, bool $allowLiveUpdates = false, ?bool &$updated = null, ?array &$verifiedRich = null): string
     {
         $updated = false;
+        $verifiedRich = [];
         foreach (['client_id','domain_id','url_id','content_item_id','content_item_version_id'] as $identity) {
             if (!DeliveryPage::decimalId($delivery[$identity] ?? null)) { throw new RuntimeException('Missing native delivery source identity.'); }
         }
@@ -165,6 +166,21 @@ final class DraftWriter
             throw new RuntimeException('This delivery requires another publication policy or has no source identity.');
         }
         [$siteId,$sectionId,$typeId,$exampleId] = $plan['scope'];
+        $rich = RichText::groups($plan);
+        $original = [];
+        foreach ($rich as $parent=>$changes) {
+            $saved = $plan['example']['fields'][$parent] ?? [];
+            if (($saved['type'] ?? null) !== \craft\ckeditor\Field::class || isset($plan['values'][$parent]) || in_array($parent,$plan['omit_on_create'],true)) {
+                throw new RuntimeException('The formatted field needs its own captured design without a whole-field rule.');
+            }
+            $html = $saved['value'];
+            $original[$parent] = RichText::fields($parent,$html);
+            $plan['values'][$parent] = RichText::replace($parent,$html,$changes,$original[$parent],null);
+            $plan['example']['fields'][$parent]['value'] = $plan['values'][$parent];
+            $plan['values'] = array_diff_key($plan['values'],$changes);
+            $plan['omit_on_create'] = array_diff($plan['omit_on_create'],array_keys($changes));
+            $verifiedRich[$parent] = $plan['values'][$parent];
+        }
         $matrix = MatrixTargets::applyToExample($plan);
         $captured = isset($plan['example']);
         $example = $captured ? self::restoreExample($plan['example'],$siteId,$sectionId,$typeId)
@@ -222,6 +238,10 @@ final class DraftWriter
                 if (isset($plan['example']['fields'][$handle])) { $plan['example']['fields'][$handle]['value'] = null; }
                 continue;
             }
+            if ($type === 'rich_text' && isset($rich[$handle])) {
+                $attributes['fieldValues'][$handle] = $value;
+                continue;
+            }
             $expected = in_array($handle,$plan['url_fields'] ?? [],true) ? 'url' : 'text';
             if (in_array($handle,$plan['email_fields'] ?? [],true)) { $expected = 'email'; }
             if (!$type || ($value !== null && $type !== $expected) || ($value === null && $field->layoutElement?->required)) {
@@ -271,7 +291,22 @@ final class DraftWriter
                         || ($publish && !Craft::$app->getElements()->canSaveCanonical($existing,$actor))) {
                         throw new RuntimeException('The native update target or posting permission changed.');
                     }
+                    $verifiedRich = [];
+                    foreach ($rich as $parent=>$changes) {
+                        $mapped = array_filter($changes,static fn ($value)=>$value !== null);
+                        if (!$mapped) { unset($plan['values'][$parent]); continue; }
+                        $current = (string)self::fieldValue($existing,$parent,$plan);
+                        $next = $record['pending']['rich'][$parent] ?? RichText::replace($parent,$current,$mapped,$original[$parent],$record['rich_text'][$parent] ?? []);
+                        $verifiedRich[$parent] = $plan['values'][$parent] = $next;
+                    }
+                    $plan['rich_verification'] = $verifiedRich;
                     $existing = self::update($path,$record,$identity,$existing,$plan,$live,$publish);
+                    foreach ($rich as $parent=>$changes) {
+                        if (isset($verifiedRich[$parent])) {
+                            $record['rich_text'][$parent] = RichText::checkpoint($parent,$verifiedRich[$parent],$changes,$original[$parent],$record['rich_text'][$parent] ?? []);
+                        }
+                    }
+                    $record['verified_rich'] = $verifiedRich;
                     unset($record['pending']);
                     $record['identity'] = $identity;
                     $record['version'] = $delivery['version_number'];
@@ -287,6 +322,7 @@ final class DraftWriter
                     $correctState = $publish ? $existing->getIsCanonical() && $existing->getStatus() === Entry::STATUS_LIVE : $existing->getIsUnpublishedDraft();
                     if (!$correctState || $existing->uri !== $uri || $existing->typeId != $typeId
                         || $existing->sectionId != $sectionId || !$existing->canSave($actor)) { throw new RuntimeException('The retained draft requires review.'); }
+                    $verifiedRich = $record['verified_rich'] ?? [];
                     if (empty($record['committed'])) { self::store($path,$record + ['committed'=>true]); }
                     return (string)$existing->id;
                 }
@@ -304,6 +340,10 @@ final class DraftWriter
                 if (is_file($path)) { throw new RuntimeException('The destination URL is already in use.'); }
                 throw new DestinationOccupied('The destination URL is already in use.');
             }
+            foreach ($rich as $parent=>$changes) {
+                $record['rich_text'][$parent] = RichText::checkpoint($parent,$verifiedRich[$parent],$changes,$original[$parent]);
+            }
+            $record['verified_rich'] = $verifiedRich;
             self::store($path,$record);
             $matrixFields = array_filter($plan['example']['fields'] ?? [],static fn ($field)=>$field['type'] === \craft\fields\Matrix::class);
             $draft = Craft::$app->getDb()->transaction(function () use ($elements,$example,$attributes,$record,$uri,$actor,$captured,$publish,$url,$matrixFields,$plan,$labels) {
@@ -425,7 +465,7 @@ final class DraftWriter
                 }
             }
             if (!$entry->validate()) { throw self::saveError($entry,'Craft validation failed for the updated entry.'); }
-            $record['pending'] = ['identity'=>$identity,'before'=>$digest];
+            $record['pending'] = ['identity'=>$identity,'before'=>$digest,'rich'=>$plan['rich_verification'] ?? []];
             self::store($path,$record);
             return Craft::$app->getDb()->transaction(static function () use ($entry,$publish,$live,$plan,$blockEdits) {
                 $uri = $entry->uri;

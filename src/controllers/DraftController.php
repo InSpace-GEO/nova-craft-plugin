@@ -131,6 +131,19 @@ final class DraftController extends Controller
                 $available[$target] = $info['optional'];
                 $valueTypes[$target] = $matrixTypes[$target] = $info['type'] ?? 'text';
             }
+            $rich = $richLabels = [];
+            foreach ($entry->getFieldLayout()->getCustomFields() as $field) {
+                if (!$field instanceof \craft\ckeditor\Field) { continue; }
+                $capture ??= \InSpace\NovaCraft\DraftWriter::captureExample($entry);
+                $html = $capture['fields'][$field->handle]['value'] ?? '';
+                foreach (\InSpace\NovaCraft\RichText::fields($field->handle,$html) as $target=>$item) {
+                    $available[$target] = true;
+                    $valueTypes[$target] = 'text';
+                    $rich[$target] = $item['text'];
+                    $labels[$target] = $field->name.' · '.strtoupper($item['tag']).' '.$item['number'];
+                    $richLabels[$target] = $labels[$target].' · '.mb_strimwidth($item['text'],0,64,'…');
+                }
+            }
             if (!isset($available[$handle]) && ($input['operation'] ?? '') === 'read') { $handle = array_key_first($available); }
             if (!isset($available[$handle])) { throw new \InvalidArgumentException('Choose a supported field on this entry.'); }
             $sync = ($input['operation'] ?? '') === 'sync';
@@ -157,6 +170,7 @@ final class DraftController extends Controller
                 if ($capture !== null) { $projection['example'] = $capture; }
                 foreach (array_unique(array_merge(array_values($projection['targets']),$projection['omissions'])) as $target) {
                     if (str_starts_with($target,'label:')) { $target = substr($target,6); }
+                    if (str_starts_with($target,'rich:')) { $target = explode(':',$target)[1]; }
                     if (str_starts_with($target,'matrix:')) { $target = explode(':',$target)[1]; }
                     if ($target !== 'title') {
                         $projection['instances'][$target] = $entry->getFieldLayout()->getFieldByHandle($target)->layoutElement->uid;
@@ -166,6 +180,7 @@ final class DraftController extends Controller
             }
             $samples = [];
             foreach (array_keys($available) as $handle) {
+                if (isset($rich[$handle])) { $samples[$handle] = $rich[$handle]; continue; }
                 if (str_starts_with($handle,'label:')) {
                     if (isset($matrix[$handle])) {
                         if ($sample = $matrix[$handle]['sample']) { $samples[$handle] = $sample; }
@@ -189,7 +204,7 @@ final class DraftController extends Controller
                 if ($value instanceof \craft\fields\data\LinkData) { $value = $value->getUrl(); }
                 if (is_string($value) && $value !== '') { $samples[$handle] = $value; }
             }
-            return $this->asJson($layout + ['previewValues'=>$samples,'matrixLabels'=>$matrixLabels,'matrixTypes'=>$matrixTypes,'sectionPrefix'=>$route['path_prefix'] ?? null]);
+            return $this->asJson($layout + ['previewValues'=>$samples,'matrixLabels'=>$matrixLabels+$richLabels,'matrixTypes'=>$matrixTypes,'sectionPrefix'=>$route['path_prefix'] ?? null]);
         } catch (\InvalidArgumentException|\RuntimeException $error) {
             Craft::$app->getResponse()->setStatusCode(422);
             return $this->asJson(['error'=>$error->getMessage()]);

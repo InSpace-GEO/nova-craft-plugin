@@ -212,6 +212,11 @@ final class LayoutRules
                     }
                     $next[$handle] = $rule;
                 }
+                foreach ($next as $handle=>$rule) {
+                    if (str_starts_with($handle,'rich:') && isset($next[explode(':',$handle)[1]])) {
+                        throw new InvalidArgumentException('Choose the whole formatted field or its individual elements.');
+                    }
+                }
                 if ($switchExample || $next !== $layout['fields'] || ($operation === 'saveLayout' && $layout['revision'] === 0)) {
                     $layout['fields'] = $next;
                     if ($design !== null) { $layout['source'] = $scope; }

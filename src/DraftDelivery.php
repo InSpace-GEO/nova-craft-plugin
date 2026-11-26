@@ -45,7 +45,7 @@ final class DraftDelivery
         }
         if ($job['phase'] === 'received') {
             try {
-                $id = DraftWriter::create($directory.'/drafts',$snapshot,$plan,$actor,$allowPublish,$allowPublish && ($connection['allow_live_updates'] ?? false),$updated);
+                $id = DraftWriter::create($directory.'/drafts',$snapshot,$plan,$actor,$allowPublish,$allowPublish && ($connection['allow_live_updates'] ?? false),$updated,$verifiedRich);
                 $draft = Entry::find()->id($id)->siteId($plan['scope'][0])->drafts(null)->status(null)->one();
                 $url = $draft ? rtrim($draft->getSite()->getBaseUrl(),'/').'/'.$draft->uri : null;
                 $live = $draft && $draft->getIsCanonical() && $draft->getStatus() === Entry::STATUS_LIVE;
@@ -55,6 +55,11 @@ final class DraftDelivery
                 }
                 if (!$draft || ($intent === 'publish' ? !$live : !$draft->getIsUnpublishedDraft()) || $url !== rtrim($snapshot['url'],'/')) {
                     throw new RuntimeException('Cannot verify the saved draft URL and status.');
+                }
+                foreach (RichText::groups($plan) as $parent=>$changes) {
+                    $plan['values'] = array_diff_key($plan['values'],$changes);
+                    $plan['omit_on_create'] = array_diff($plan['omit_on_create'],array_keys($changes));
+                    if (isset($verifiedRich[$parent])) { $plan['values'][$parent] = $verifiedRich[$parent]; }
                 }
                 if (DraftWriter::mappedValues($draft,$plan) !== $plan['values']) { throw new RuntimeException('Cannot verify the saved mapped fields.'); }
                 foreach ($updated ? [] : $plan['omit_on_create'] as $handle) {
