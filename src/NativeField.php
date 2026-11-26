@@ -9,6 +9,7 @@ final class NativeField
     public static function valueType(?\craft\base\FieldInterface $field): ?string
     {
         if ($field instanceof Link && isset($field->getLinkTypes()['url'])) { return 'url'; }
+        if ($field instanceof \craft\fields\Email) { return 'email'; }
         return $field instanceof PlainText ? 'text' : null;
     }
 
@@ -19,5 +20,10 @@ final class NativeField
             && !isset($parts['user']) && !isset($parts['pass'])
             && !preg_match('~[\x00-\x20\x7f{}<>"\x5c]|%(?![0-9a-f]{2})~i',$value)
             && filter_var($value,FILTER_VALIDATE_URL) !== false;
+    }
+
+    public static function validEmail(string $value): bool
+    {
+        return strlen($value) <= 254 && filter_var($value,FILTER_VALIDATE_EMAIL) !== false && !preg_match('/[\r\n]/',$value);
     }
 }

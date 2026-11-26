@@ -17,7 +17,7 @@ final class DraftWriter
         foreach ($entry->getFieldLayout()->getCustomFields() as $field) {
             // Other field types may own nested elements or external data that only native duplication preserves.
             if (!in_array($field::class,[\craft\fields\PlainText::class,\craft\fields\Link::class,
-                \craft\fields\Number::class,\craft\fields\Lightswitch::class],true)) { return null; }
+                \craft\fields\Number::class,\craft\fields\Lightswitch::class,\craft\fields\Email::class],true)) { return null; }
             $value = $entry->getFieldValue($field->handle);
             $fields[$field->handle] = ['uid'=>$field->uid,'instance'=>$field->layoutElement->uid,'type'=>$field::class,
                 'value'=>$field instanceof \craft\fields\Link ? $value?->serialize() : $value];
@@ -111,10 +111,14 @@ final class DraftWriter
             $field = $example->getFieldLayout()->getFieldByHandle($handle);
             $type = NativeField::valueType($field);
             $expected = in_array($handle,$plan['url_fields'] ?? [],true) ? 'url' : 'text';
+            if (in_array($handle,$plan['email_fields'] ?? [],true)) { $expected = 'email'; }
             if (!$type || ($value !== null && $type !== $expected) || ($value === null && $field->layoutElement?->required)) {
                 throw new RuntimeException('A destination field changed or cannot be omitted.');
             }
-            if ($value !== null && $type === 'url') {
+            if ($value !== null && $type === 'email') {
+                if (!NativeField::validEmail($value)) { throw new RuntimeException('Invalid address for the native Email field.'); }
+                $plan['values'][$handle] = $value = StringHelper::idnToUtf8Email($value);
+            } elseif ($value !== null && $type === 'url') {
                 if (!NativeField::validUrl($value) || strlen($value) > $field->maxLength) { throw new RuntimeException('Invalid URL for the native Link field.'); }
                 $original = $example->getFieldValue($handle);
                 $value = ['type'=>'url','value'=>$value] + ($original?->serialize() ?? []);

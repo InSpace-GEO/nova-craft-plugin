@@ -28,7 +28,7 @@ final class DeliveryPlan
             throw new RuntimeException('Delivery contains unknown native destinations.');
         }
         $fields = array_column($template['definition']['fields'],null,'id');
-        $seen = $values = $urlFields = [];
+        $seen = $values = $urlFields = $emailFields = [];
         foreach ($config['fields'] as $field) {
             $id = $field['id'] ?? null;
             if (!is_string($id) || !isset($fields[$id]) || isset($seen[$id])) {
@@ -44,15 +44,19 @@ final class DeliveryPlan
                 if ($field['required']) { throw new RuntimeException('A required delivery value is missing.'); }
                 continue;
             }
-            $url = $field['value_type'] === 'url';
-            if (!is_string($content[$id]) || ($url ? !NativeField::validUrl($content[$id]) : $field['value_type'] !== 'text')) {
+            $type = $field['value_type'];
+            if (!is_string($content[$id]) || !match ($type) {
+                'url' => NativeField::validUrl($content[$id]), 'email' => NativeField::validEmail($content[$id]), 'text' => true, default => false,
+            }) {
                 throw new RuntimeException('Invalid value for a native destination.');
             }
-            if ($url) { $urlFields[] = $authority['targets'][$id]; }
+            if ($type === 'url') { $urlFields[] = $authority['targets'][$id]; }
+            if ($type === 'email') { $emailFields[] = $authority['targets'][$id]; }
             $values[$authority['targets'][$id]] = $content[$id];
         }
         if (count($seen) !== count($fields)) { throw new RuntimeException('The delivery configuration is incomplete.'); }
         return ['origin'=>$origin,'scope'=>$authority['scope'],'values'=>$values,'omit_on_create'=>$authority['omissions']]
-            + ($urlFields ? ['url_fields'=>$urlFields] : []) + array_intersect_key($authority,['example'=>true,'instances'=>true]);
+            + ($urlFields ? ['url_fields'=>$urlFields] : []) + ($emailFields ? ['email_fields'=>$emailFields] : [])
+            + array_intersect_key($authority,['example'=>true,'instances'=>true]);
     }
 }

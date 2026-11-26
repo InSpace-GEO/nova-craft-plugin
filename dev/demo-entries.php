@@ -31,6 +31,7 @@ foreach ($fixtures as $fixture) {
     $specs = $withLink ? [
         'maxWidthMetres'=>[\craft\fields\Number::class,['name'=>'Maximale breedte in meters','decimals'=>2],3.25],
         'motorIncluded'=>[\craft\fields\Lightswitch::class,['name'=>'Motor inbegrepen'],false],
+        'adviceEmail'=>[\craft\fields\Email::class,['name'=>'E-mailadres voor advies'],'advies@example.test'],
     ] : [];
     $newSpecs = array_filter($specs,fn ($handle)=>!$type->id || !$type->getFieldLayout()->getFieldByHandle($handle),ARRAY_FILTER_USE_KEY);
     $exampleLink = ['type'=>'url','value'=>'http://localhost:18751/zonadvies/rolluiken','label'=>'Bekijk het advies',

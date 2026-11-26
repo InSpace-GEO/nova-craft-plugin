@@ -615,8 +615,13 @@ function setup(form) {
     const owners = new Map();
     const urls = new Map();
     const linkFields = new Set([...field.options].filter(option => option.dataset.valueType === 'url').map(option => option.value));
+    const emailFields = new Set([...field.options].filter(option => option.dataset.valueType === 'email').map(option => option.value));
     for (const [handle, value] of Object.entries(values)) {
       if (/^(seo|meta)_?(title|description)$/i.test(handle)) continue;
+      if (emailFields.has(handle)) {
+        const href = 'mailto:' + value;
+        urls.set(href,urls.has(href) ? null : handle);
+      }
       if (linkFields.has(handle)) {
         try {
           const href = new URL(value, region.ownerDocument.baseURI).href;
@@ -632,6 +637,7 @@ function setup(form) {
           node.querySelector('[data-nova-field],p,li,blockquote') || (node.checkVisibility ? !node.checkVisibility({visibilityProperty:true}) : !node.getClientRects().length)) continue;
       const handle = owners.get(normalize(node.textContent));
       if (!handle || marked.has(handle)) continue;
+      if (emailFields.has(handle) && [...node.querySelectorAll('a[href]')].some(link => urls.get(link.href) === handle)) continue;
       if (!byHandle.has(handle)) byHandle.set(handle, []);
       byHandle.get(handle).push(node);
     }

@@ -35,9 +35,11 @@ try {
     $omitPlan = $plan;
     unset($omitPlan['values']['adviceLink']);
     $omitPlan['omit_on_create'][] = 'adviceLink';
+    $omitPlan['omit_on_create'][] = 'adviceEmail';
     $omitId = DraftWriter::create($dir,['url'=>$delivery['url'].'-omit']+$delivery,$omitPlan,(string)$actor->id);
     $omitted = Entry::find()->id($omitId)->siteId($site->id)->drafts(null)->status(null)->one();
     if (!$omitted || $omitted->adviceLink !== null || !$example->adviceLink) { throw new RuntimeException('Link omission failed.'); }
+    if ($omitted->adviceEmail !== null || $example->adviceEmail !== 'advies@example.test') { throw new RuntimeException('Email omission changed the example or kept its address.'); }
     $headers = get_headers('http://127.0.0.1/'.$uri,false,stream_context_create(['http'=>['header'=>"Host: localhost:18751\r\n",'follow_location'=>0]]));
     if (!preg_match('/^HTTP\/\S+ 404\b/', $headers[0] ?? '')) { throw new RuntimeException('Guest preview did not return 404.'); }
     try {

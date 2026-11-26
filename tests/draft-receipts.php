@@ -38,10 +38,11 @@ try {
     $attempt = '00000000-0000-4000-8000-000000000004';
     $field = ['id'=>'heading','label'=>'Heading','required'=>true,'value_type'=>'text','constraints'=>[]];
     $link = ['id'=>'link','label'=>'Advieslink','value_type'=>'url'] + $field;
-    $delivery['configuration'] = ['id'=>$template,'revision'=>1,'page_type'=>'service','name'=>'Region','groups'=>[],'fields'=>[$field,$link]];
-    $delivery['content'] = ['heading'=>'Lokale inspectie','link'=>'https://example.org/advies'];
-    $authority = ['scope'=>$plan['scope'],'template'=>['page_type'=>'service','name'=>'Region','definition'=>['fields'=>[$field,$link]]],
-        'targets'=>['heading'=>'bodyHeading','link'=>'adviceLink'],'omissions'=>['editorNote'],
+    $email = ['id'=>'email','label'=>'Contact','value_type'=>'email'] + $field;
+    $delivery['configuration'] = ['id'=>$template,'revision'=>1,'page_type'=>'service','name'=>'Region','groups'=>[],'fields'=>[$field,$link,$email]];
+    $delivery['content'] = ['heading'=>'Lokale inspectie','link'=>'https://example.org/advies','email'=>'inspectie@example.test'];
+    $authority = ['scope'=>$plan['scope'],'template'=>['page_type'=>'service','name'=>'Region','definition'=>['fields'=>[$field,$link,$email]]],
+        'targets'=>['heading'=>'bodyHeading','link'=>'adviceLink','email'=>'adviceEmail'],'omissions'=>['editorNote'],
         'example'=>\InSpace\NovaCraft\DraftWriter::captureExample($example)];
     $folder = $dir.'/templates/'.hash('sha256',json_encode([$origin,$site],JSON_THROW_ON_ERROR));
     mkdir($folder,0700,true);
@@ -143,7 +144,7 @@ try {
     if (!Craft::$app->getElements()->saveElement($live)) { throw new RuntimeException('Cannot prepare editorial changes.'); }
     $secondVersion = ['id'=>'00000000-0000-4000-8000-000000000089','version_number'=>2,'content_item_version_id'=>'102',
         'source_sha256'=>str_repeat('c',64),'publication_status'=>'draft',
-        'content'=>['heading'=>'Vervolgadvies','link'=>'https://example.org/vervolg']]+$publish;
+        'content'=>['heading'=>'Vervolgadvies','link'=>'https://example.org/vervolg','email'=>'vervolg@example.test']]+$publish;
     $apply = static function (array $version) use ($dir,$key,$origin,$site,$actor,$attempt) {
         $bytes = json_encode($version,JSON_THROW_ON_ERROR);
         return \InSpace\NovaCraft\Connection::deliverDraft($dir,$key,$origin,$site,$bytes,(string)$actor->id,$attempt,'"'.hash('sha256',$bytes).'"',true);
@@ -156,6 +157,7 @@ try {
     $guest = file_get_contents('http://127.0.0.1/'.$uri.'-public',false,stream_context_create(['http'=>['header'=>"Host: localhost:18751\r\n",'follow_location'=>0]]));
     $events = json_decode(file_get_contents($dir.'/history'),true,flags:JSON_THROW_ON_ERROR);
     if (end($events)['publication']['cms_status'] !== 'live' || !str_contains($guest,'Vervolgadvies') || $current->editorNote !== 'Handmatig behouden'
+        || !str_contains($guest,'href="mailto:vervolg@example.test"') || $current->adviceEmail !== 'vervolg@example.test'
         || $current->adviceLink->getUrl() !== 'https://example.org/vervolg#redactie') { throw new RuntimeException('Update lost mapped or editorial content.'); }
     foreach ([['version_number'=>1],['version_number'=>3,'domain_id'=>'999']] as $invalid) {
         try {

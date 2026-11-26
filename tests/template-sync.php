@@ -66,7 +66,10 @@ try {
     $link = 'adviceLink';
     $available = ['intro'=>true,$link=>true];
     LayoutRules::handle("$dir/layouts",$scope,$link,['revision'=>'2','purpose'=>'link_url']+$rules,$available,[$link=>'url']);
-    $urlProjection = LayoutRules::handle("$dir/layouts",$scope,$link,$project,$available,[$link=>'url']);
+    $available['adviceEmail'] = true;
+    $types = [$link=>'url','adviceEmail'=>'email'];
+    LayoutRules::handle("$dir/layouts",$scope,'adviceEmail',['revision'=>'3','purpose'=>'email']+$rules,$available,$types);
+    $urlProjection = LayoutRules::handle("$dir/layouts",$scope,$link,$project,$available,$types);
     $urlProjection += ['design'=>$design,'source'=>$scope];
     $latest = $sync($urlProjection);
     $config = $delivery['configuration'];
@@ -77,6 +80,12 @@ try {
     $urlDelivery = ['configuration'=>$config,'content'=>$delivery['content']+[$urlId=>'https://example.org/test']]+$delivery;
     checked($resolve($urlDelivery)['values'][$link] === 'https://example.org/test');
     checked($resolve($urlDelivery)['url_fields'] === [$link]);
+    $emailId = array_search('adviceEmail',$urlProjection['targets'],true);
+    checked(array_column($config['fields'],'value_type','id')[$emailId] === 'email');
+    $urlDelivery['content'][$emailId] = 'sales@example.test';
+    checked($resolve($urlDelivery)['email_fields'] === ['adviceEmail']);
+    try { $resolve(['content'=>[$emailId=>'not an address']+$urlDelivery['content']]+$urlDelivery); throw new LogicException('Malformed email accepted'); }
+    catch (RuntimeException $e) { checked(str_contains($e->getMessage(),'Invalid value')); }
     $urlDelivery['content'][$urlId] = 'javascript:void(0)';
     try { $resolve($urlDelivery); throw new LogicException('Unsafe URL accepted'); }
     catch (RuntimeException $e) { checked(str_contains($e->getMessage(),'Invalid value')); }
