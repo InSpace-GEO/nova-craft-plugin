@@ -63,6 +63,7 @@ try {
     checkReady($cursors === [null,'1','2'] && $writes === [$item['id'],$second['id']] && ReadyWake::pending($path));
     checkReady($result['pending'] === 1 && $result['errors'][$item['id']] === 'Posting-service returned HTTP 503.');
     ReadyWake::drain($path,fn ($wake) => $run(1030,$wake));
+    checkReady(!ReadyWake::due($path,1089) && ReadyWake::due($path,1090));
     checkReady($cursors === [null,'1','2']);
     checkReady($notify($body) === 202);
     ReadyWake::drain($path,fn ($wake) => $run(1050,$wake));
@@ -80,11 +81,14 @@ try {
     $retry = fn ($now) => DeliveryWorker::run($directory,$origin,$site,$limited,$deliver,$now);
     checkReady($notify($body) === 202);
     ReadyWake::drain($path,fn () => $retry(2000));
+    checkReady(!ReadyWake::due($path,2119) && ReadyWake::due($path,2120));
     checkReady($notify($body) === 202);
+    checkReady(ReadyWake::due($path,2001));
     ReadyWake::drain($path,fn () => $retry(2119));
     checkReady($attempts === 1 && ReadyWake::pending($path));
     ReadyWake::drain($path,fn () => $retry(2120));
     checkReady($attempts === 2 && !ReadyWake::pending($path));
+    checkReady(!ReadyWake::due($path,2200));
     checkReady((new ServiceReadError(503,gmdate(DATE_RFC7231,2200)))->retryAt(2100) === 2200);
     checkReady((new ServiceReadError(429,str_repeat('9',32)))->retryAt(2100) === PHP_INT_MAX);
     echo "Repeated signed wakes honored the service retry deadline and resumed at the saved cursor.\n";

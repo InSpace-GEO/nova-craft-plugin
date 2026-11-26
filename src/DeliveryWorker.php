@@ -141,7 +141,10 @@ final class DeliveryWorker
             // A failed item has its own retry deadline. Keep scanning later discovery pages
             // and processing already-due items without waiting for that deadline.
             $moreWork = !empty($page['items']) || $processed > 10;
-            return ['items'=>$completed,'next_cursor'=>$state['cursor'],'pending'=>count($state['pending']),'errors'=>$errors,'more_work'=>$moreWork];
+            $deadlines = array_column($state['pending'],'due');
+            if (isset($state['discovery_retry']['due'])) { $deadlines[] = $state['discovery_retry']['due']; }
+            return ['items'=>$completed,'next_cursor'=>$state['cursor'],'pending'=>count($state['pending']),'errors'=>$errors,
+                'more_work'=>$moreWork,'retry_at'=>$deadlines ? min($deadlines) : null];
         } finally {
             flock($lock,LOCK_UN);
             fclose($lock);

@@ -70,10 +70,11 @@ try {
                 if (is_file($directory.'/connection.bin')) {
                     $credentials = \InSpace\NovaCraft\Connection::inspection($directory, $key, ['operation'=>'cliCredentials']);
                     $wake = \InSpace\NovaCraft\ReadyWake::path($directory,$credentials['base_url'],$credentials['site_id']);
-                    if ($credentials['posting_user_id'] !== '' && !$credentials['discovery_auth_status'] && \InSpace\NovaCraft\ReadyWake::pending($wake)) {
+                    if ($credentials['posting_user_id'] !== '' && !$credentials['discovery_auth_status'] && \InSpace\NovaCraft\ReadyWake::due($wake)) {
                         $process = proc_open([PHP_BINARY,__FILE__,'--consume-ready'],[], $pipes,$root);
                         if (is_resource($process)) { proc_close($process); }
-                        sleep(30);
+                        // Throttle a failed launch. Normal retries already have a generation-specific deadline.
+                        if (\InSpace\NovaCraft\ReadyWake::due($wake)) { sleep(30); }
                     }
                 }
                 sleep(1);

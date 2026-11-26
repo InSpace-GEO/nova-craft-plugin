@@ -54,7 +54,13 @@ final class ReadyWake
                 $result = $run($generation);
                 $errors = ($result['errors'] ?? []) + $errors;
                 if (!empty($result['more_work'])) { continue; }
-                if (!empty($result['busy']) || !empty($result['errors']) || !empty($result['pending'])) { break; }
+                if (!empty($result['busy']) || !empty($result['errors']) || !empty($result['pending'])) {
+                    if (isset($result['retry_at'])) {
+                        // An incomplete hint after a crash is safe: the worker checks the durable queue again.
+                        file_put_contents($path.'.wait',json_encode([$generation,$result['retry_at']],JSON_THROW_ON_ERROR),LOCK_EX);
+                    }
+                    break;
+                }
                 // An additional empty page confirms discovery reached the end.
                 if (!empty($result['items'])) { continue; }
                 if (file_put_contents($path.'.done',$generation) !== 32) { throw new RuntimeException('Cannot checkpoint ready notification.'); }
@@ -62,6 +68,15 @@ final class ReadyWake
             if (!empty($result['pending'])) { $result['errors'] = $errors; }
             return $result;
         } finally { flock($lock,LOCK_UN); fclose($lock); }
+    }
+
+    public static function due(string $path,?int $now = null): bool
+    {
+        if (!self::pending($path)) { return false; }
+        if (!is_file($path.'.wait')) { return true; }
+        $hint = json_decode((string)file_get_contents($path.'.wait'),true);
+        return !is_array($hint) || ($hint[0] ?? null) !== file_get_contents($path)
+            || !is_int($hint[1] ?? null) || $hint[1] <= ($now ?? time());
     }
 
     public static function runAfterResponse(string $root,string $script): void
