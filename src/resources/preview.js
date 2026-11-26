@@ -211,8 +211,11 @@ function setupRules(form) {
     if (['seodescription', 'metadescription'].includes(key)) return 'meta_description';
     return null;
   }
-  function rule(handle) {
-    return model.changes[handle] ?? model.fields[handle] ?? {purpose:'unmapped', instructions:''};
+  function movingFrom(target) {
+    return Object.keys(model.repairs).find(handle => model.repairs[handle] === target && target !== '');
+  }
+  function rule(handle, source = movingFrom(handle)) {
+    return model.changes[handle] ?? (source ? model.fields[source] : model.fields[handle]) ?? {purpose:'unmapped', instructions:''};
   }
   const overview = form.querySelector('[data-field-overview]');
   const search = overview.querySelector('[data-field-search]');
@@ -227,7 +230,7 @@ function setupRules(form) {
     for (const option of model ? field.options : []) {
       const handle = option.value;
       const source = moving.get(handle);
-      const current = source ? model.fields[source] : rule(handle);
+      const current = rule(handle, source ?? null);
       const state = ['unmapped','omit'].includes(current.purpose) ? current.purpose : 'mapped';
       states[handle] = state;
       if (!overview.open) continue;
@@ -281,7 +284,12 @@ function setupRules(form) {
   function dirty(handle, value) {
     model.edited = true;
     updateLeaveWarning();
+    const source = movingFrom(handle);
+    const changedTargets = source || !Object.hasOwn(model.changes, handle);
+    // Submit an edited move as one atomic removal and replacement.
+    if (source) model.repairs[source] = '';
     model.changes[handle] = value;
+    if (changedTargets) renderRepairs();
     status.textContent = 'Unsaved layout changes.';
   }
   function showMatrixFields(labels) {
@@ -319,19 +327,23 @@ function setupRules(form) {
   function renderRepairs() {
     const group = form.querySelector('[data-missing-fields]');
     const list = group.querySelector('[data-repair-list]');
+    const focused = document.activeElement?.dataset.repairHandle;
     list.replaceChildren();
     const missing = Object.keys(model.fields).filter(handle => !Object.hasOwn(model.purposes, handle));
     group.hidden = missing.length === 0;
+    const reserved = new Set(Object.values(model.repairs));
     for (const handle of missing) {
       const saved = model.fields[handle];
       const row = document.createElement('label');
       row.textContent = handle + ' · ' + (saved.label || saved.purpose);
       const select = document.createElement('select');
+      select.dataset.repairHandle = handle;
       select.add(new Option('Keep rule for now', 'keep'));
       select.add(new Option('Remove rule from layout', 'remove'));
       for (const option of field.options) {
         const target = option.value;
-        if (Object.hasOwn(model.fields, target) || Object.hasOwn(model.changes, target)
+        if ((reserved.has(target) && model.repairs[handle] !== target)
+            || Object.hasOwn(model.fields, target) || Object.hasOwn(model.changes, target)
             || !Object.hasOwn(model.purposes[target] || {}, saved.purpose)) continue;
         select.add(new Option('Move to ' + option.textContent.trim(), 'move:' + target));
       }
@@ -342,11 +354,14 @@ function setupRules(form) {
         else model.repairs[handle] = select.value === 'remove' ? '' : select.value.slice(5);
         model.edited = true;
         updateLeaveWarning();
-        renderOverview();
+        renderField();
+        renderSeo();
+        renderRepairs();
         status.textContent = 'Unsaved layout changes.';
       };
       row.append(select);
       list.append(row);
+      if (focused === handle) select.focus({preventScroll:true});
     }
   }
   function renderSeo() {
