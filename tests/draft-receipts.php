@@ -125,15 +125,23 @@ try {
         }
     }
     echo "Two worker command invocations discovered, wrote and acknowledged one Craft draft.\n";
+    $log = \InSpace\NovaCraft\Connection::handle($private,$cliKey,[])['log'];
+    if ($log[0]['id'] !== $delivery['id'] || $log[0]['message'] !== 'Draft delivery confirmed · Entry ID '.$created->id) {
+        throw new RuntimeException('Connection log did not identify the confirmed native draft.');
+    }
     $publish = ['id'=>'00000000-0000-4000-8000-000000000088','url'=>rtrim($example->getSite()->getBaseUrl(),'/').'/'.$uri.'-public','publication_status'=>'publish']+$delivery;
     $publicBytes = json_encode($publish,JSON_THROW_ON_ERROR);
-    $publicRun = fn () => \InSpace\NovaCraft\Connection::deliverDraft($dir,$key,$origin,$site,$publicBytes,(string)$actor->id,$attempt,'"'.hash('sha256',$publicBytes).'"',true);
+    $publicRun = fn (&$receipt = null) => \InSpace\NovaCraft\Connection::deliverDraft($dir,$key,$origin,$site,$publicBytes,(string)$actor->id,$attempt,'"'.hash('sha256',$publicBytes).'"',true,$receipt);
     $settings = ['operation'=>'save','base_url'=>$origin,'site_id'=>$site,'posting_user_id'=>(string)$actor->id];
     \InSpace\NovaCraft\Connection::handle($dir,$key,$settings);
     try { $publicRun(); throw new LogicException('Draft-only connection accepted a public entry.'); }
     catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'limited to draft')) { throw $e; } }
     \InSpace\NovaCraft\Connection::handle($dir,$key,$settings+['publication_mode'=>'delivery']);
-    $publicId = $publicRun();
+    $publicId = $publicRun($confirmed);
+    if ($confirmed['cms_status'] !== 'live' || (string)$confirmed['native']['id'] !== (string)$publicId
+        || $publicRun($replayed) !== $publicId || $replayed !== $confirmed) {
+        throw new RuntimeException('The worker result did not retain the acknowledged native publication on replay.');
+    }
     $live = Entry::find()->id($publicId)->siteId($example->siteId)->one();
     $guest = file_get_contents('http://127.0.0.1/'.$uri.'-public',false,stream_context_create(['http'=>['header'=>"Host: localhost:18751\r\n",'follow_location'=>0]]));
     $history = json_decode(file_get_contents($dir.'/history'),true,flags:JSON_THROW_ON_ERROR);

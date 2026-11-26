@@ -9,7 +9,7 @@ use craft\elements\Entry;
 final class DraftDelivery
 {
     // Called under the owning connection lock. Retain the event before posting it so a lost response can be replayed.
-    public static function run(string $directory, array $connection, string $bytes, string $attempt, string $etag, string $actor, array $plan, bool $allowPublish = false): string
+    public static function run(string $directory, array $connection, string $bytes, string $attempt, string $etag, string $actor, array $plan, bool $allowPublish = false, ?array &$publication = null): string
     {
         $snapshot = json_decode($bytes,true,64,JSON_THROW_ON_ERROR);
         $intent = PublicationPolicy::resolve($snapshot,'draft');
@@ -74,6 +74,7 @@ final class DraftDelivery
             self::store($path,$job);
         }
         if ($job['phase'] !== 'complete') { throw new RuntimeException('Invalid delivery journal phase.'); }
+        $publication = $job['event']['publication'];
         return $job['draft_id'];
     }
 

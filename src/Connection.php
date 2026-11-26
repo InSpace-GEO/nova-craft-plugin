@@ -43,11 +43,12 @@ final class Connection
         return $result['draft_id'];
     }
 
-    public static function deliverDraft(string $directory, string $key, string $origin, string $site, string $bytes, string $actor, string $attempt, string $etag, bool $webhook = false): string
+    public static function deliverDraft(string $directory, string $key, string $origin, string $site, string $bytes, string $actor, string $attempt, string $etag, bool $webhook = false, ?array &$publication = null): string
     {
         if (PHP_SAPI !== 'cli') { throw new RuntimeException('Draft delivery requires the CLI worker.'); }
         $result = self::transact($directory,$key,['operation'=>'deliverDraft','origin'=>$origin,'site'=>$site,
             'bytes'=>$bytes,'actor'=>$actor,'attempt'=>$attempt,'etag'=>$etag,'webhook'=>$webhook]);
+        $publication = $result['publication'];
         return $result['draft_id'];
     }
 
@@ -116,8 +117,9 @@ final class Connection
                 if ($op === 'deliverDraft') {
                     $snapshot = json_decode($input['bytes'],true,64,JSON_THROW_ON_ERROR);
                     $plan = DeliveryPlan::resolve($directory,$state['base_url'],$state['site_id'],$snapshot);
-                    return ['draft_id'=>DraftDelivery::run($directory,$state,$input['bytes'],$input['attempt'],$input['etag'],$input['actor'],$plan,
-                        $input['webhook'] && ($state['allow_publish'] ?? false))];
+                    $id = DraftDelivery::run($directory,$state,$input['bytes'],$input['attempt'],$input['etag'],$input['actor'],$plan,
+                        $input['webhook'] && ($state['allow_publish'] ?? false),$publication);
+                    return ['draft_id'=>$id,'publication'=>$publication];
                 }
                 $plan = DeliveryPlan::resolve($directory,$state['base_url'],$state['site_id'],$input['snapshot']);
                 return ['draft_id'=>DraftWriter::create($directory.'/drafts',$input['snapshot'],$plan,$input['actor'])];

@@ -147,11 +147,13 @@ try {
         $result = ['delivery_id' => $id, 'version_id' => $snapshot['content_item_version_id']];
         if ($worker || $id === $draftId) {
             $nativeId = ($worker || $report)
-                ? \InSpace\NovaCraft\Connection::deliverDraft($directory,$key,$base,$site,$bytes,$actorId,$headers['x-nova-attempt-id'][0],$headers['etag'][0],$ready)
+                ? \InSpace\NovaCraft\Connection::deliverDraft($directory,$key,$base,$site,$bytes,$actorId,$headers['x-nova-attempt-id'][0],$headers['etag'][0],$ready,$publication)
                 : \InSpace\NovaCraft\Connection::createDraft($directory,$key,$base,$site,$snapshot,$actorId);
-            $public = $ready && \craft\elements\Entry::find()->id($nativeId)->site('*')->status('live')->exists();
+            $public = ($publication['cms_status'] ?? null) === 'live';
             $result[$public ? 'entry_id' : 'draft_id'] = $nativeId;
-            if ($worker || $report) { $record($public ? 'Published entry confirmed' : 'Draft delivery confirmed',$id); }
+            if ($worker || $report) {
+                $record(($public ? 'Published entry confirmed' : 'Draft delivery confirmed').' · Entry ID '.$nativeId,$id);
+            }
         }
         if ($planning) {
             $plan = \InSpace\NovaCraft\DeliveryPlan::resolve($directory,$base,$site,$snapshot);
