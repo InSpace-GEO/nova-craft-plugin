@@ -180,8 +180,33 @@ try {
     if (!$promoted || $promoted->uri !== $uri || $promoted->getStatus() !== Entry::STATUS_LIVE || $promoted->uid !== $draft->uid
         || $apply($promote) !== $promotedId) { throw new RuntimeException('Could not promote the owned native draft.'); }
     echo "A later publish delivery promoted the original Craft draft to a live canonical entry.\n";
+    $material = Entry::find()->section('materiaalnotities')->slug('geolied-eiken')->one();
+    $capture = \InSpace\NovaCraft\DraftWriter::captureExample($material);
+    [$first,$second] = $capture['matrixSources']['materiaalstappen'];
+    $matrixUri = 'materiaalnotities/'.$slug;
+    $matrixAuthority = ['scope'=>[$material->siteId,$material->sectionId,$material->typeId,$material->id],
+        'template'=>['page_type'=>'service','name'=>'Region','definition'=>['fields'=>[$field]]],
+        'targets'=>['heading'=>"matrix:materiaalstappen:$second:title"],'omissions'=>["matrix:materiaalstappen:$first:demoBody"],'example'=>$capture];
+    file_put_contents($folder.'/'.$template.'-2.json',json_encode($matrixAuthority,JSON_THROW_ON_ERROR));
+    $matrixDelivery = ['id'=>'00000000-0000-4000-8000-000000000097','url'=>'http://localhost:18751/'.$matrixUri,
+        'configuration'=>['revision'=>2,'fields'=>[$field]]+$delivery['configuration'],'content'=>['heading'=>'Controle na montage']]+$delivery;
+    $draftMatrixId = $apply($matrixDelivery);
+    $promoteMatrix = ['id'=>'00000000-0000-4000-8000-000000000098','version_number'=>2,'content_item_version_id'=>'102',
+        'source_sha256'=>str_repeat('f',64),'publication_status'=>'publish','content'=>['heading'=>'Afwerking na montage']]+$matrixDelivery;
+    $liveMatrixId = $apply($promoteMatrix);
+    $events = json_decode(file_get_contents($dir.'/history'),true,flags:JSON_THROW_ON_ERROR);
+    $guest = file_get_contents('http://127.0.0.1/'.$matrixUri,false,stream_context_create(['http'=>['header'=>"Host: localhost:18751\r\n"]]));
+    if ($draftMatrixId !== $liveMatrixId || end($events)['publication']['url_status'] !== 'final' ||
+        !str_contains($guest,'<h2>Afwerking na montage</h2>') || str_contains($guest,'Bekijk het materiaal bij daglicht.')) {
+        throw new RuntimeException('Matrix draft promotion, mapped heading or create-only omission failed.');
+    }
+    echo "Matrix draft omission and mapped update verified on promotion and final receipt.\n";
     echo "Receipt retries replayed both events around one verified native draft.\n";
 } finally {
+    if (isset($matrixUri)) {
+        $matrixPage = Entry::find()->uri($matrixUri)->siteId($example->siteId)->drafts(null)->status(null)->one();
+        if ($matrixPage && $matrixPage->slug === $slug) { Craft::$app->getElements()->deleteElement($matrixPage); }
+    }
     $live = Entry::find()->uri($uri.'-public')->siteId($example->siteId)->status(null)->one();
     if ($live && $live->slug === $slug.'-public') { Craft::$app->getElements()->deleteElement($live); }
     proc_terminate($service);

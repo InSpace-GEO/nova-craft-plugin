@@ -13,11 +13,13 @@ final class DraftWriter
 {
     public static function captureExample(Entry $entry): ?array
     {
-        $fields = self::captureFields($entry);
-        return $fields === null ? null : ['title'=>$entry->title,'authors'=>$entry->getAuthorIds(),'fields'=>$fields];
+        $sources = [];
+        $fields = self::captureFields($entry,$sources);
+        return $fields === null ? null : ['title'=>$entry->title,'authors'=>$entry->getAuthorIds(),'fields'=>$fields]
+            + ($sources ? ['matrixSources'=>$sources] : []);
     }
 
-    private static function captureFields(Entry $entry): ?array
+    private static function captureFields(Entry $entry,?array &$sources = null): ?array
     {
         $fields = [];
         foreach ($entry->getFieldLayout()->getCustomFields() as $field) {
@@ -30,6 +32,7 @@ final class DraftWriter
                     }
                     $children = self::captureFields($block);
                     if ($children === null) { return null; }
+                    if ($sources !== null) { $sources[$field->handle][] = $block->uid; }
                     $blocks[] = ['typeUid'=>$block->getType()->uid,'title'=>$block->getType()->hasTitleField ? $block->title : null,
                         'slug'=>$block->getType()->showSlugField ? $block->slug : null,
                         'enabled'=>$block->enabled,'collapsed'=>$block->collapsed,'fields'=>$children];
@@ -58,7 +61,7 @@ final class DraftWriter
         return $entry;
     }
 
-    private static function restoreFields(Entry $entry,array $capture): array
+    private static function restoreFields(Entry $entry,array $capture,array $sources = []): array
     {
         $values = [];
         foreach ($capture as $handle=>$saved) {
@@ -83,6 +86,9 @@ final class DraftWriter
                     $child->setOwner($entry);
                     $blocks['new'.($index+1)] = ['type'=>$type->handle,'fields'=>self::restoreFields($child,$block['fields'])]
                         + array_intersect_key($block,array_flip(['title','slug','enabled','collapsed']));
+                    if (isset($sources[$handle][$index])) {
+                        $blocks['new'.($index+1)]['uid'] = MatrixTargets::uid($entry->uid,$sources[$handle][$index]);
+                    }
                 }
                 $value = $blocks;
             }
@@ -114,6 +120,7 @@ final class DraftWriter
             throw new RuntimeException('This delivery requires another publication policy or has no source identity.');
         }
         [$siteId,$sectionId,$typeId,$exampleId] = $plan['scope'];
+        $matrix = MatrixTargets::applyToExample($plan);
         $captured = isset($plan['example']);
         $example = $captured ? self::restoreExample($plan['example'],$siteId,$sectionId,$typeId)
             : Entry::find()->id($exampleId)->siteId($siteId)->sectionId($sectionId)->typeId($typeId)->one();
@@ -146,6 +153,7 @@ final class DraftWriter
         $values = $plan['values'];
         foreach ($plan['omit_on_create'] as $handle) { $values[$handle] = null; }
         foreach ($values as $handle=>$value) {
+            if (isset($matrix[$handle])) { continue; }
             if ($handle === 'title' && $example->getType()->hasTitleField && is_string($value) && trim($value) !== '') {
                 $attributes['title'] = $value;
                 continue;
@@ -232,10 +240,13 @@ final class DraftWriter
             }
             self::store($path,$record);
             $matrixFields = array_filter($plan['example']['fields'] ?? [],static fn ($field)=>$field['type'] === \craft\fields\Matrix::class);
-            $draft = Craft::$app->getDb()->transaction(function () use ($elements,$example,$attributes,$record,$uri,$actor,$captured,$publish,$url,$matrixFields) {
+            $draft = Craft::$app->getDb()->transaction(function () use ($elements,$example,$attributes,$record,$uri,$actor,$captured,$publish,$url,$matrixFields,$plan) {
                 if ($captured) {
                     $draft = $example;
                     Craft::configure($draft,$attributes+['uid'=>$record['uid']]);
+                    if ($matrixFields && !empty($plan['example']['matrixSources'])) {
+                        $draft->setFieldValues(self::restoreFields($draft,$matrixFields,$plan['example']['matrixSources']));
+                    }
                     if (!Craft::$app->getDrafts()->saveElementAsDraft($draft,$actor->id)) {
                         throw new RuntimeException('Craft could not save the captured design as a draft.');
                     }
@@ -290,7 +301,17 @@ final class DraftWriter
             if (isset($record['pending']) && $record['pending']['before'] !== $digest) {
                 throw new RuntimeException('The mapped fields changed during update recovery.');
             }
+            $blockEdits = [];
             foreach ($values as $handle=>$value) {
+                if (str_starts_with($handle,'matrix:')) {
+                    if ($current[$handle] === $value) { continue; }
+                    [, $parent,$source,$child] = explode(':',$handle);
+                    $block = $blockEdits[$source] ??= MatrixTargets::block($entry,$handle,$plan);
+                    if (!$block->canSave(Craft::$app->getUser()->getIdentity())) { throw new RuntimeException('The posting user cannot edit this Matrix block.'); }
+                    if ($child === 'title') { $block->title = $value; }
+                    else { $block->setFieldValue($child,$value); }
+                    continue;
+                }
                 if ($handle === 'title') { $entry->title = $value; continue; }
                 if ($entry->getFieldLayout()->getFieldByHandle($handle) instanceof \craft\fields\Link) {
                     $type = in_array($handle,$plan['email_fields'] ?? [],true) ? 'email' : 'url';
@@ -309,8 +330,11 @@ final class DraftWriter
             if (!$entry->validate()) { throw new RuntimeException('Craft validation failed for the updated entry.'); }
             $record['pending'] = ['identity'=>$identity,'before'=>$digest];
             self::store($path,$record);
-            return Craft::$app->getDb()->transaction(static function () use ($entry,$publish,$live,$plan) {
+            return Craft::$app->getDb()->transaction(static function () use ($entry,$publish,$live,$plan,$blockEdits) {
                 $uri = $entry->uri;
+                foreach ($blockEdits as $block) {
+                    if (!Craft::$app->getElements()->saveElement($block)) { throw new RuntimeException('Craft could not save the Matrix block.'); }
+                }
                 if (!Craft::$app->getElements()->saveElement($entry)) { throw new RuntimeException('Craft could not save the updated entry.'); }
                 if ($publish && !$live) { Craft::$app->getDrafts()->applyDraft($entry); }
                 return self::verifyUpdate($entry,$uri,$plan,$publish);
@@ -347,7 +371,7 @@ final class DraftWriter
     {
         $values = [];
         foreach ($plan['values'] as $handle=>$value) {
-            $native = $handle === 'title' ? $entry->title : $entry->getFieldValue($handle);
+            $native = self::fieldValue($entry,$handle,$plan);
             if (in_array($handle,$plan['url_fields'] ?? [],true)) {
                 $native = $native instanceof \craft\fields\data\LinkData && $native->getType() === 'url' ? $native->getValue() : null;
             } elseif ($native instanceof \craft\fields\data\LinkData && in_array($handle,$plan['email_fields'] ?? [],true)) {
@@ -361,5 +385,14 @@ final class DraftWriter
             $values[$handle] = $native;
         }
         return $values;
+    }
+
+    public static function fieldValue(Entry $entry,string $handle,array $plan): mixed
+    {
+        if (str_starts_with($handle,'matrix:')) {
+            $entry = MatrixTargets::block($entry,$handle,$plan);
+            $handle = explode(':',$handle)[3];
+        }
+        return $handle === 'title' ? $entry->title : $entry->getFieldValue($handle);
     }
 }

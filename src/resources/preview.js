@@ -273,6 +273,16 @@ function setupRules(form) {
     model.changes[handle] = value;
     status.textContent = 'Unsaved layout changes.';
   }
+  function showMatrixFields(labels) {
+    const previous = field.value;
+    field.querySelectorAll('[data-matrix-field]').forEach(option => option.remove());
+    for (const [handle,label] of Object.entries(labels || {})) {
+      const option = new Option(label,handle);
+      option.dataset.matrixField = '';
+      field.add(option);
+    }
+    if ([...field.options].some(option => option.value === previous)) field.value = previous;
+  }
   function renderField() {
     if (!model) return;
     const handle = field.value;
@@ -372,6 +382,7 @@ function setupRules(form) {
       ticket++;
       active = identity;
       model = edits.get(identity);
+      showMatrixFields(model.matrixLabels);
       form.dispatchEvent(new CustomEvent('nova-preview-values', {detail:model.previewValues}));
       renderField();
       renderSeo();
@@ -438,6 +449,7 @@ function setupRules(form) {
         }
       }
       if (seq !== ticket && operation === 'read') return;
+      next.matrixLabels = result.matrixLabels;
       next.layoutOwner = result.layoutOwner;
       if (active === identity && owner !== result.layoutOwner) {
         if (operation === 'reload') edits.delete(identity);
@@ -448,6 +460,7 @@ function setupRules(form) {
       updateLeaveWarning();
       if (active !== identity) return;
       model = next;
+      showMatrixFields(model.matrixLabels);
       form.dispatchEvent(new CustomEvent('nova-preview-values', {detail:model.previewValues}));
       renderField();
       renderSeo();

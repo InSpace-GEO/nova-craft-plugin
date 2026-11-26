@@ -44,11 +44,7 @@ final class DraftController extends Controller
         if (!$entry || !$entry->canSave($user) || !$entry->sectionId) {
             throw new BadRequestHttpException('Choose an editable entry.');
         }
-        $handle = $request->getRequiredBodyParam('field');
-        $field = $entry->getFieldLayout()->getFieldByHandle($handle);
-        if (!($handle === 'title' && $entry->getType()->hasTitleField) && NativeField::valueType($field) === null) {
-            throw new BadRequestHttpException('Choose a supported field on this entry.');
-        }
+        $handle = (string)$request->getBodyParam('field','');
         return [$entry, $handle];
     }
 
@@ -96,13 +92,30 @@ final class DraftController extends Controller
         }
         try {
             $input = Craft::$app->getRequest()->getBodyParams();
+            $capture = null;
+            $matrix = [];
+            foreach ($entry->getFieldLayout()->getCustomFields() as $field) {
+                if (!$field instanceof \craft\fields\Matrix) { continue; }
+                $capture = \InSpace\NovaCraft\DraftWriter::captureExample($entry);
+                $matrix = \InSpace\NovaCraft\MatrixTargets::fields($capture ?? []);
+                break;
+            }
+            foreach ($matrix as $target=>$info) { $available[$target] = $info['optional']; }
+            if (!isset($available[$handle]) && ($input['operation'] ?? '') === 'read') { $handle = array_key_first($available); }
+            if (!isset($available[$handle])) { throw new \InvalidArgumentException('Choose a supported field on this entry.'); }
             if (($input['operation'] ?? '') === 'sync') {
                 $projection = \InSpace\NovaCraft\Connection::layout($directory,$key,$scope,$handle,
                     ['operation'=>'project','name'=>$entry->title]+$input,$available,$valueTypes);
                 if ((string)$projection['revision'] !== ($input['revision'] ?? null)) { throw new \RuntimeException('Reload the newer saved layout.'); }
-                $capture = \InSpace\NovaCraft\DraftWriter::captureExample($entry);
+                $capture ??= \InSpace\NovaCraft\DraftWriter::captureExample($entry);
                 if ($capture !== null) { $projection['example'] = $capture; }
+                foreach ($projection['template']['definition']['fields'] as &$definition) {
+                    $target = $projection['targets'][$definition['id']];
+                    if (isset($matrix[$target])) { $definition['label'] = $matrix[$target]['label']; }
+                }
+                unset($definition);
                 foreach (array_unique(array_merge(array_values($projection['targets']),$projection['omissions'])) as $target) {
+                    if (isset($matrix[$target])) { $target = explode(':',$target)[1]; }
                     if ($target !== 'title') {
                         $projection['instances'][$target] = $entry->getFieldLayout()->getFieldByHandle($target)->layoutElement->uid;
                     }
@@ -112,11 +125,11 @@ final class DraftController extends Controller
             $layout = \InSpace\NovaCraft\Connection::layout($directory,$key,$scope,$handle,$input,$available,$valueTypes);
             $samples = [];
             foreach (array_keys($available) as $handle) {
-                $value = $handle === 'title' ? $entry->title : $entry->getFieldValue($handle);
+                $value = isset($matrix[$handle]) ? $matrix[$handle]['sample'] : ($handle === 'title' ? $entry->title : $entry->getFieldValue($handle));
                 if ($value instanceof \craft\fields\data\LinkData) { $value = $value->getUrl(); }
                 if (is_string($value) && $value !== '') { $samples[$handle] = $value; }
             }
-            return $this->asJson($layout + ['previewValues'=>$samples]);
+            return $this->asJson($layout + ['previewValues'=>$samples,'matrixLabels'=>array_map(static fn ($field)=>$field['label'],$matrix)]);
         } catch (\InvalidArgumentException|\RuntimeException $error) {
             Craft::$app->getResponse()->setStatusCode(422);
             return $this->asJson(['error'=>$error->getMessage()]);

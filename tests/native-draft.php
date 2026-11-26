@@ -27,6 +27,12 @@ try {
     if (count($capture['fields']['materiaalstappen']['value'] ?? []) !== 2) { throw new RuntimeException('Install the local Matrix fixture.'); }
     $matrixPlan = ['scope'=>[$site->id,$material->sectionId,$material->typeId,0],
         'example'=>$capture,'values'=>['title'=>'Materiaaltest'],'omit_on_create'=>[]];
+    [$first,$second] = $capture['matrixSources']['materiaalstappen'];
+    $heading = "matrix:materiaalstappen:$second:title";
+    $paragraph = "matrix:materiaalstappen:$second:demoBody";
+    $omit = "matrix:materiaalstappen:$first:demoBody";
+    $matrixPlan['values'] += [$heading=>'Afwerking beoordelen',$paragraph=>'Vergelijk de nerven.'];
+    $matrixPlan['omit_on_create'][] = $omit;
     $matrixPlan['example']['fields']['materiaalstappen']['value'][] = ['enabled'=>false,'title'=>'Verborgen materiaalstap']+$capture['fields']['materiaalstappen']['value'][0];
     $matrixUrl = 'http://localhost:18751/materiaalnotities/'.$slug;
     $matrixDelivery = ['url'=>$matrixUrl,'publication_status'=>'publish']+$delivery;
@@ -38,23 +44,34 @@ try {
     $matrixId = DraftWriter::create($dir,$matrixDelivery,$matrixPlan,(string)$actor->id,true);
     $matrixPage = Entry::find()->id($matrixId)->siteId($site->id)->one();
     $blocks = $matrixPage->materiaalstappen->all();
-    if (array_column($blocks,'title') !== ['Controleer het licht','Vergelijk de afwerking']
-        || array_column($blocks,'demoBody') !== ['Bekijk het materiaal bij daglicht.','Leg de stalen naast elkaar.']
+    if (array_column($blocks,'title') !== ['Controleer het licht','Afwerking beoordelen']
+        || trim((string)$blocks[0]->demoBody) !== '' || $blocks[1]->demoBody !== 'Vergelijk de nerven.'
         || array_intersect(array_column($blocks,'id'),$material->materiaalstappen->ids())
         || count(array_unique(array_column($blocks,'primaryOwnerId'))) !== 1 || $blocks[0]->primaryOwnerId != $matrixId) {
         throw new RuntimeException('Matrix publication lost block order, text or independent native ownership.');
     }
     $guest = file_get_contents('http://127.0.0.1/materiaalnotities/'.$slug,false,stream_context_create(['http'=>['header'=>"Host: localhost:18751\r\n"]]));
-    if (!str_contains($guest,'<p>Leg de stalen naast elkaar.</p>') || str_contains($guest,'Verborgen materiaalstap')) {
+    if (!str_contains($guest,'<p>Vergelijk de nerven.</p>') || str_contains($guest,'Verborgen materiaalstap')) {
         throw new RuntimeException('Matrix storefront visibility did not match the synchronized design.');
     }
     $blocks[1]->setFieldValue('demoBody','Bewaar deze redactionele correctie.');
     if (!Craft::$app->getElements()->saveElement($blocks[1])) { throw new RuntimeException('Could not save the local editorial change.'); }
     $matrixUpdate = ['id'=>'00000000-0000-4000-8000-000000000010','version_number'=>2,'content_item_version_id'=>'102',
         'source_sha256'=>str_repeat('d',64)]+$matrixDelivery;
-    DraftWriter::create($dir,$matrixUpdate,['values'=>['title'=>'Materiaaltest bijgewerkt']]+$matrixPlan,(string)$actor->id,true,true);
-    if (Entry::find()->id($blocks[1]->id)->one()->demoBody !== 'Bewaar deze redactionele correctie.') {
+    DraftWriter::create($dir,$matrixUpdate,['values'=>['title'=>'Materiaaltest bijgewerkt',$heading=>'Eindcontrole']]+$matrixPlan,(string)$actor->id,true,true);
+    $revisedBlock = Entry::find()->id($blocks[1]->id)->one();
+    if ($revisedBlock->title !== 'Eindcontrole' || $revisedBlock->demoBody !== 'Bewaar deze redactionele correctie.') {
         throw new RuntimeException('Updating the parent overwrote an editorial Matrix change.');
+    }
+    $revisedBlock->enabled = false;
+    if (!Craft::$app->getElements()->saveElement($revisedBlock)) { throw new RuntimeException('Could not disable the mapped test block.'); }
+    $third = ['id'=>'00000000-0000-4000-8000-000000000011','version_number'=>3,'content_item_version_id'=>'103']+$matrixUpdate;
+    try {
+        DraftWriter::create($dir,$third,['values'=>['title'=>'Should remain unchanged',$heading=>'Wrong block']]+$matrixPlan,(string)$actor->id,true,true);
+        throw new LogicException('Delivery accepted a disabled Matrix block.');
+    } catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'removed, disabled or changed')) { throw $e; } }
+    if (Entry::find()->id($matrixId)->one()->title !== 'Materiaaltest bijgewerkt' || Entry::find()->id($blocks[0]->id)->one()->title !== 'Controleer het licht') {
+        throw new RuntimeException('A rejected update changed the parent or another Matrix block.');
     }
     echo "Frozen Matrix entries retained their order, content and independent ownership on the public site.\n";
     $id = DraftWriter::create($dir,$delivery,$plan,(string)$actor->id);
