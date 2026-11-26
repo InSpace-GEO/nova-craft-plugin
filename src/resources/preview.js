@@ -709,12 +709,18 @@ function setup(form) {
     const owners = new Map();
     const urls = new Map();
     const relations = new Map();
+    const assets = new Map();
     const relationKey = (href,title) => JSON.stringify([href,normalize(title)]);
     const linkFields = new Set([...field.options].filter(option => option.dataset.valueType === 'url').map(option => option.value));
     const emailFields = new Set([...field.options].filter(option => option.dataset.valueType === 'email').map(option => option.value));
     for (const [handle, value] of Object.entries(values)) {
       if (Array.isArray(value)) {
         if (!marked.has(handle)) for (const related of value) {
+          if (related.asset) {
+            const url = new URL(related.url,region.ownerDocument.baseURI).href;
+            assets.set(url,assets.has(url) ? null : handle);
+            continue;
+          }
           const key = relationKey(related.url,related.title || '');
           relations.set(key,relations.has(key) ? null : handle);
         }
@@ -772,6 +778,17 @@ function setup(form) {
     // Multiple occurrences are trustworthy only when the template identifies the field.
     for (const [handle,nodes] of byHandle) {
       if (nodes.length > 1 && !marked.has(handle)) byHandle.delete(handle);
+    }
+    const images = new Map();
+    for (const node of region.querySelectorAll('img[src]')) {
+      if (node.closest('[data-nova-field],nav,footer,[hidden],[aria-hidden="true"]') || !node.getClientRects().length) continue;
+      if (assets.get(node.src)) images.set(node.src,images.has(node.src) ? null : node);
+    }
+    for (const [url,node] of images) {
+      if (!node) continue;
+      const handle = assets.get(url);
+      if (!byHandle.has(handle)) byHandle.set(handle,[]);
+      byHandle.get(handle).push(node);
     }
     for (const [key,node] of relationLinks) {
       if (!node) continue;

@@ -320,7 +320,7 @@ final class DraftWriter
                     }
                 }
                 $structured = $matrixFields + array_filter($plan['example']['fields'] ?? [],static fn ($field)=>
-                    in_array($field['type'],[\craft\fields\Entries::class,\craft\fields\Categories::class],true));
+                    in_array($field['type'],NativeField::RELATION_TYPES,true));
                 if ($structured) {
                     $saved = Entry::find()->id($draft->id)->siteId($draft->siteId)->drafts(null)->status(null)->one();
                     $stored = $saved ? self::captureFields($saved) : null;

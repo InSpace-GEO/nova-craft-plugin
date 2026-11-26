@@ -6,9 +6,11 @@ use craft\fields\PlainText;
 
 final class NativeField
 {
+    public const RELATION_TYPES = [\craft\fields\Entries::class,\craft\fields\Categories::class,\craft\fields\Assets::class];
+
     public static function isRelation(?\craft\base\FieldInterface $field): bool
     {
-        return $field && in_array($field::class,[\craft\fields\Entries::class,\craft\fields\Categories::class],true);
+        return $field && in_array($field::class,self::RELATION_TYPES,true);
     }
 
     public static function optionalRelation(\craft\base\FieldInterface $field): bool

@@ -27,6 +27,9 @@ final class LayoutRules
 
     private static function textPurposes(string $handle, string $type, bool $optional = true, string $valueType = 'text'): array
     {
+        if ($valueType === 'assets') {
+            return ['unmapped'=>'Keep selected assets'] + ($optional ? ['omit'=>'Omit these assets from new pages'] : []);
+        }
         if ($valueType === 'relation') {
             return ['unmapped'=>'Keep selected relationships'] + ($optional ? ['omit'=>'Omit these relationships from new pages'] : []);
         }

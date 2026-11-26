@@ -226,10 +226,43 @@ $themes = $fields->getFieldByHandle('adviesThemas') ?? new \craft\fields\Categor
     'name'=>'Adviesonderwerpen','handle'=>'adviesThemas','source'=>'group:'.$group->uid,
 ]);
 if (!$themes->id && !$fields->saveField($themes)) { throw new RuntimeException(json_encode($themes->getErrors())); }
+$filesystems = Craft::$app->getFs();
+if (!$filesystems->getFilesystemByHandle('novaDemoMedia')) {
+    $fs = new \craft\fs\Local(['name'=>'Voorbeeldmedia','handle'=>'novaDemoMedia','path'=>'@webroot/nova-demo-assets',
+        'hasUrls'=>true,'url'=>'@web/nova-demo-assets']);
+    if (!$filesystems->saveFilesystem($fs)) { throw new RuntimeException(json_encode($fs->getErrors())); }
+}
+$volumes = Craft::$app->getVolumes();
+$volume = $volumes->getVolumeByHandle('novaDemoMedia');
+if (!$volume) {
+    $volume = new \craft\models\Volume(['name'=>'Voorbeeldmedia','handle'=>'novaDemoMedia','fsHandle'=>'novaDemoMedia']);
+    if (!$volumes->saveVolume($volume)) { throw new RuntimeException(json_encode($volume->getErrors())); }
+}
+$asset = \craft\elements\Asset::find()->volumeId($volume->id)->filename('screen-profiel.png')->one();
+if (!$asset) {
+    $folder = Craft::$app->getAssets()->getRootFolderByVolumeId($volume->id);
+    $tmp = tempnam(sys_get_temp_dir(),'nova-screen-');
+    try {
+        $drawing = imagecreatetruecolor(320,160);
+        imagefill($drawing,0,0,imagecolorallocate($drawing,248,249,249));
+        $frame = imagecolorallocate($drawing,62,77,84);
+        imagefilledrectangle($drawing,30,22,290,42,$frame);
+        imagefilledrectangle($drawing,35,42,285,120,imagecolorallocate($drawing,161,177,166));
+        imagefilledrectangle($drawing,30,120,290,125,$frame);
+        imagestring($drawing,3,35,135,'Vooraanzicht van het screen',$frame);
+        imagepng($drawing,$tmp);
+        $asset = new \craft\elements\Asset(['tempFilePath'=>$tmp,'filename'=>'screen-profiel.png','newFolderId'=>$folder->id,
+            'volumeId'=>$volume->id,'title'=>'Vooraanzicht van het screen','scenario'=>\craft\elements\Asset::SCENARIO_CREATE]);
+        if (!Craft::$app->getElements()->saveElement($asset)) { throw new RuntimeException(json_encode($asset->getErrors())); }
+    } finally { if (is_file($tmp)) { unlink($tmp); } }
+}
+$images = $fields->getFieldByHandle('adviesBeelden') ?? new \craft\fields\Assets(['name'=>'Adviesbeelden','handle'=>'adviesBeelden',
+    'sources'=>['volume:'.$volume->uid],'defaultUploadLocationSource'=>'volume:'.$volume->uid]);
+if (!$images->id && !$fields->saveField($images)) { throw new RuntimeException(json_encode($images->getErrors())); }
 $layout = $adviceType->getFieldLayout();
 $tab = $layout->getTabs()[0];
 $newRelations = [];
-foreach ([$relatedEntries,$themes] as $relation) {
+foreach ([$relatedEntries,$themes,$images] as $relation) {
     if ($layout->getFieldByHandle($relation->handle)) { continue; }
     $tab->setElements([...$tab->getElements(),new CustomField($relation)]);
     $newRelations[] = $relation->handle;
@@ -239,7 +272,9 @@ if ($newRelations) {
     $relatedIds = [Entry::find()->uri('atelierprojecten/leeshoek')->one()->id,Entry::find()->uri('materiaalnotities/geolied-eiken')->one()->id];
     $themeIds = Category::find()->groupId($group->id)->slug('lichtregeling')->ids();
     foreach (Entry::find()->section('zonadvies')->slug(['screens','rolluiken'])->all() as $advice) {
-        $advice->setFieldValues(array_intersect_key(['demoArtikelen'=>$relatedIds,'adviesThemas'=>$themeIds],array_flip($newRelations)));
+        $advice->setFieldValues(array_intersect_key(['demoArtikelen'=>$relatedIds,'adviesThemas'=>$themeIds,'adviesBeelden'=>[$asset->id]],array_flip($newRelations)));
         if (!Craft::$app->getElements()->saveElement($advice)) { throw new RuntimeException(json_encode($advice->getErrors())); }
     }
 }
+// The standalone fixture script bypasses the end-of-request config flush.
+Craft::$app->getProjectConfig()->flush();

@@ -3,4 +3,5 @@
 {% if themes %}<aside aria-label="Onderwerpen"><h2>Onderwerpen</h2><ul>{% for theme in themes %}<li><a href="{{ theme.url }}">{{ theme.title }}</a></li>{% endfor %}</ul></aside>{% endif %}
 {% set related = entry.demoArtikelen.all() %}
 {% if related %}<aside aria-label="Gerelateerde artikelen"><h2>Gerelateerde artikelen</h2><ul>{% for article in related %}<li><a href="{{ article.url }}">{{ article.title }}</a></li>{% endfor %}</ul></aside>{% endif %}
+{% for image in entry.adviesBeelden.all() %}<figure><img src="{{ image.url }}" alt="{{ image.title }}" width="320"></figure>{% endfor %}
 </main>{% endblock %}

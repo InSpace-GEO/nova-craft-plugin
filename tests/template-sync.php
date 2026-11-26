@@ -93,9 +93,17 @@ try {
         throw new LogicException('Accepted omission of a required relationship.');
     } catch (InvalidArgumentException $e) { checked(str_contains($e->getMessage(),'purpose')); }
     LayoutRules::handle("$dir/layouts",$scope,'adviesThemas',['revision'=>'5','purpose'=>'omit']+$rules,$available,$types);
+    $available['adviesBeelden'] = true;
+    $types['adviesBeelden'] = 'assets';
+    try {
+        LayoutRules::handle("$dir/layouts",$scope,'adviesBeelden',['revision'=>'6','purpose'=>'omit']+$rules,['adviesBeelden'=>false]+$available,$types);
+        throw new LogicException('Accepted omission of a required Assets field.');
+    } catch (InvalidArgumentException $e) { checked(str_contains($e->getMessage(),'purpose')); }
+    LayoutRules::handle("$dir/layouts",$scope,'adviesBeelden',['revision'=>'6','purpose'=>'omit']+$rules,$available,$types);
     $urlProjection = LayoutRules::handle("$dir/layouts",$scope,$link,$project,$available,$types);
     $urlProjection += ['design'=>$design,'source'=>$scope];
     $latest = $sync($urlProjection);
+    checked(in_array('adviesBeelden',$urlProjection['omissions'],true) && !in_array('adviesBeelden',$urlProjection['targets'],true));
     checked(in_array('adviesThemas',$urlProjection['omissions'],true) && !in_array('adviesThemas',$urlProjection['targets'],true));
     $config = $delivery['configuration'];
     $config['revision'] = $latest['template_revision'];

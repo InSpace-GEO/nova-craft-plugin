@@ -140,9 +140,21 @@ try {
         throw new RuntimeException('Product specifications changed during capture.');
     }
     $frozenPlan = ['example'=>$capture]+$plan;
+    $assetIds = $capture['fields']['adviesBeelden']['value'];
+    if (count($assetIds) !== 1 || !$example->adviesBeelden->one()) { throw new RuntimeException('Install the screen asset fixture.'); }
     $related = $capture['fields']['demoArtikelen']['value'];
     $themes = $capture['fields']['adviesThemas']['value'];
     if (count($related) !== 2 || count($themes) !== 1) { throw new RuntimeException('Install the ordered relation fixtures.'); }
+    $missingImage = $frozenPlan;
+    $missingImage['example']['fields']['adviesBeelden']['value'] = [2147483647];
+    try {
+        DraftWriter::create($dir,['publication_status'=>'publish','url'=>$delivery['url'].'-missing-image']+$delivery,$missingImage,(string)$actor->id,true);
+        throw new LogicException('Published a design with a missing asset.');
+    } catch (RuntimeException $error) {
+        if (Entry::find()->siteId($site->id)->slug($slug.'-missing-image')->status(null)->exists()) {
+            throw new LogicException('Missing asset left a partial entry.');
+        }
+    }
     $invalid = $frozenPlan;
     $invalid['example']['fields']['maxWidthMetres']['value'] = 3.255;
     try {
@@ -196,25 +208,29 @@ try {
     if (array_map('intval',$afterUpdate->demoArtikelen->ids()) !== array_reverse($related) || $afterUpdate->adviesThemas->ids()) {
         throw new RuntimeException('A mapped text update reverted editorial relationship changes.');
     }
+    $frozenImage = Entry::find()->id($frozenId)->siteId($site->id)->drafts(null)->status(null)->one();
+    if (!$frozenImage || array_map('intval',$frozenImage->adviesBeelden->ids()) !== $assetIds) {
+        throw new RuntimeException('Frozen draft lost its reference to the original image.');
+    }
     $publishedId = DraftWriter::create($dir,['publication_status'=>'publish','url'=>$delivery['url'].'-live']+$delivery,$plan,(string)$actor->id,true);
     $live = Entry::find()->id($publishedId)->siteId($site->id)->one();
     if (!$live || $live->getStatus() !== Entry::STATUS_LIVE || !$live->getIsCanonical() || $live->bodyHeading !== 'Lokale inspectie') {
         throw new RuntimeException('Publishing from a live example did not create a live canonical entry.');
     }
     echo "Craft native draft, field preservation, omission, actor, replay, URL collision and guest visibility passed\n";
-    $relationPlan = ['example'=>DraftWriter::captureExample($example),'omit_on_create'=>['demoArtikelen','adviesThemas']]+$plan;
+    $relationPlan = ['example'=>DraftWriter::captureExample($example),'omit_on_create'=>['demoArtikelen','adviesThemas','adviesBeelden']]+$plan;
     $relationDelivery = ['publication_status'=>'publish','url'=>$delivery['url'].'-relations']+$delivery;
     $relationId = DraftWriter::create($dir,$relationDelivery,$relationPlan,(string)$actor->id,true);
     $relationEntry = Entry::find()->id($relationId)->siteId($site->id)->one();
-    if (!$relationEntry || $relationEntry->demoArtikelen->ids() || $relationEntry->adviesThemas->ids()) {
+    if (!$relationEntry || $relationEntry->demoArtikelen->ids() || $relationEntry->adviesThemas->ids() || $relationEntry->adviesBeelden->ids()) {
         throw new RuntimeException('Craft did not omit the configured relationships on creation.');
     }
-    $relationEntry->setFieldValues(['demoArtikelen'=>array_reverse($related),'adviesThemas'=>$themes]);
+    $relationEntry->setFieldValues(['adviesBeelden'=>$assetIds,'demoArtikelen'=>array_reverse($related),'adviesThemas'=>$themes]);
     if (!Craft::$app->getElements()->saveElement($relationEntry)) { throw new RuntimeException('Could not set editorial relationships.'); }
     $update = ['url'=>$relationDelivery['url'],'publication_status'=>'publish']+$next;
     DraftWriter::create($dir,$update,['values'=>['bodyHeading'=>'Nieuw advies']]+$relationPlan,(string)$actor->id,true,true);
     $relationEntry = Entry::find()->id($relationId)->siteId($site->id)->one();
-    if (array_map('intval',$relationEntry->demoArtikelen->ids()) !== array_reverse($related) || array_map('intval',$relationEntry->adviesThemas->ids()) !== $themes) {
+    if (array_map('intval',$relationEntry->adviesBeelden->ids()) !== $assetIds || array_map('intval',$relationEntry->demoArtikelen->ids()) !== array_reverse($related) || array_map('intval',$relationEntry->adviesThemas->ids()) !== $themes) {
         throw new RuntimeException('A later delivery cleared editorial relationships.');
     }
     $settings = $live->adviceLink->serialize();

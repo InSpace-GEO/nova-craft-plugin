@@ -51,7 +51,7 @@
   {% for entryType in section.entryTypes %}
     {% set fields = entryType.fieldLayout.customFields %}
     {% set linkLabels = fields|filter(f => className(f) == 'craft\\fields\\Link' and f.showLabelField) %}
-    {% set relations = fields|filter(f => className(f) in ['craft\\fields\\Entries','craft\\fields\\Categories']) %}
+    {% set relations = fields|filter(f => className(f) in ['craft\\fields\\Entries','craft\\fields\\Categories','craft\\fields\\Assets']) %}
     {% set editable = fields|filter(f => className(f) in ['craft\\fields\\PlainText','craft\\fields\\Email'] or (className(f) == 'craft\\fields\\Link' and ('url' in f.types or f.linkTypes|keys == ['email']))) %}
     {% set examples = craft.entries.editable().siteId(craft.app.sites.currentSite.id).sectionId(section.id).typeId(entryType.id).limit(100).all() %}
     <section class="nova-editor">
