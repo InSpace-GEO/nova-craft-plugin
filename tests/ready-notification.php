@@ -140,6 +140,34 @@ try {
     checkReady($retried['items'] === [$item['id']] && $retried['pending'] === 1);
     checkReady(array_column(Connection::handle($directory,$key,[])['failed_deliveries'],'id') === [$second['id']]);
     echo "Manual retry resumed the selected delivery and preserved the other service retry deadline.\n";
+    $limitedDirectory = $directory.'/retry-limit';
+    Connection::handle($limitedDirectory,$key,$settings+['posting_user_id'=>'test-user']);
+    $clock = 1000;
+    $attempts = 0;
+    $again = static function ($cursor) use ($item) {
+        return json_encode(['items'=>[$item],'next_cursor'=>(string)(1+(int)$cursor)]);
+    };
+    $unavailable = static function () use (&$attempts) { $attempts++; throw new ServiceReadError(503); };
+    for ($i=1;$i<=8;$i++) {
+        $queue = DeliveryWorker::run($limitedDirectory,$origin,$site,$again,$unavailable,$clock);
+        $clock += 3601;
+    }
+    checkReady($attempts === 8 && $queue['pending'] === 0 && $queue['retry_at'] === null);
+    $failed = DeliveryWorker::failedDeliveries($limitedDirectory,$origin,$site);
+    checkReady(count($failed) === 1 && $failed[0]['blocked'] && $failed[0]['failures'] === 8 && $failed[0]['retry_allowed']);
+    DeliveryWorker::run($limitedDirectory,$origin,$site,$again,$unavailable,$clock);
+    checkReady($attempts === 8);
+    $empty = fn ($cursor) => json_encode(['items'=>[],'next_cursor'=>$cursor]);
+    ReadyWake::signal($limitedDirectory,$origin,$site);
+    $limitedPath = ReadyWake::path($limitedDirectory,$origin,$site);
+    ReadyWake::drain($limitedPath,fn ($wake) => DeliveryWorker::run($limitedDirectory,$origin,$site,$empty,$unavailable,$clock,wake:$wake));
+    checkReady(!ReadyWake::pending($limitedPath) && $attempts === 8);
+    $resumed = Connection::handle($limitedDirectory,$key,$manual);
+    checkReady($resumed['resume_discovery'] && ReadyWake::pending($limitedPath));
+    DeliveryWorker::run($limitedDirectory,$origin,$site,$empty,$unavailable,$clock);
+    $failed = DeliveryWorker::failedDeliveries($limitedDirectory,$origin,$site);
+    checkReady($attempts === 9 && !$failed[0]['blocked'] && $failed[0]['failures'] === 1);
+    echo "Eight failed attempts require explicit resume, even after rediscovery. Resume resets the attempt count.\n";
     echo "Ready authentication, disabled intake, durable retry, concurrent wake and idle discovery passed\n";
 } finally {
     $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($directory,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::CHILD_FIRST);

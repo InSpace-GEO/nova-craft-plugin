@@ -32,10 +32,10 @@ final class DeliveryWorker
         if (!is_file($path)) { return []; }
         $queue = json_decode(file_get_contents($path),true,64,JSON_THROW_ON_ERROR);
         $rows = [];
-        foreach ($queue['pending'] as $id=>$job) {
+        foreach ($queue['pending'] + ($queue['blocked'] ?? []) as $id=>$job) {
             if (!$job['failures']) { continue; }
             $rows[] = ['id'=>$id,'failures'=>$job['failures'],'due'=>$job['due'],'error'=>$job['error'] ?? 'Delivery processing failed.',
-                'retry_allowed'=>($job['service_due'] ?? $job['due']) <= time()];
+                'blocked'=>isset($queue['blocked'][$id]),'retry_allowed'=>($job['service_due'] ?? $job['due']) <= time()];
         }
         return $rows;
     }
@@ -50,12 +50,17 @@ final class DeliveryWorker
         try {
             if (!flock($lock,LOCK_EX | LOCK_NB)) { throw new RuntimeException('The worker is active. Refresh the delivery log and retry.'); }
             $state = json_decode(file_get_contents($path),true,64,JSON_THROW_ON_ERROR);
-            $job = $state['pending'][$id] ?? [];
+            $job = $state['pending'][$id] ?? $state['blocked'][$id] ?? [];
             if (empty($job['failures'])) { throw new RuntimeException('This delivery is no longer waiting. Refresh the delivery log.'); }
             if (($job['service_due'] ?? $job['due']) > time()) { throw new RuntimeException('Wait for the service retry deadline.'); }
-            $state['pending'][$id]['due'] = 0;
-            self::save($path,$state);
+            if (isset($state['blocked'][$id])) {
+                $state['pending'][$id] = ['item'=>$job['item'],'failures'=>0,'due'=>0];
+                unset($state['blocked'][$id]);
+            } else {
+                $state['pending'][$id]['due'] = 0;
+            }
             ReadyWake::signal($directory,$origin,$site);
+            self::save($path,$state);
         } finally { fclose($lock); }
     }
 
@@ -106,15 +111,15 @@ final class DeliveryWorker
             if (isset($page)) {
                 foreach ($page['items'] as $item) {
                     $id = strtolower($item['id']);
-                    $previous = $state['pending'][$id]['item'] ?? null;
+                    $previous = $state['pending'][$id]['item'] ?? $state['blocked'][$id]['item'] ?? null;
                     if ($previous && ($previous['content_item_version_id'] !== $item['content_item_version_id']
                         || $previous['source_sha256'] !== $item['source_sha256'])) {
                         throw new RuntimeException('A queued delivery changed discovery identity.');
                     }
                     // Reissued work may start a new attempt, but discovery cannot cancel an outstanding Retry-After.
                     $queued = $state['pending'][$id] ?? [];
-                    if (($queued['service_due'] ?? $queued['due'] ?? 0) > $now) { continue; }
-                    $state['pending'][$id] = ['item'=>$item,'failures'=>0,'due'=>0];
+                    if (isset($state['blocked'][$id]) || ($queued['service_due'] ?? $queued['due'] ?? 0) > $now) { continue; }
+                    $state['pending'][$id] = ['item'=>$item,'failures'=>$queued['failures'] ?? 0,'due'=>0];
                 }
                 $state['cursor'] = $page['next_cursor'];
                 if (!$page['items'] && $wake !== null) { $state['discovered_wake'] = $wake; }
@@ -133,7 +138,6 @@ final class DeliveryWorker
                     $completed[] = $deliver($job['item']);
                     unset($state['pending'][$id]);
                 } catch (Throwable $e) {
-                    $errors[$id] = $e->getMessage();
                     $job['failures']++;
                     $job['due'] = $now + min(3600,30 * 2 ** min(7,$job['failures']-1));
                     $job['service_due'] = $e instanceof ServiceReadError ? $e->retryAt($now) : 0;
@@ -141,7 +145,13 @@ final class DeliveryWorker
                     $job['error'] = $e instanceof ServiceReadError || ($e::class === RuntimeException::class && dirname($e->getFile()) === __DIR__)
                         ? mb_substr($e->getMessage(),0,512) : 'Delivery processing failed.';
                     unset($state['pending'][$id]);
-                    $state['pending'][$id] = $job;
+                    if ($job['failures'] >= 8) {
+                        $state['blocked'][$id] = $job;
+                        $completed[] = ['delivery_id'=>$id,'status'=>'blocked','reason'=>'retry_limit'];
+                    } else {
+                        $errors[$id] = $e->getMessage();
+                        $state['pending'][$id] = $job;
+                    }
                 }
                 self::save($path,$state);
             }
