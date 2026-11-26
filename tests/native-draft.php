@@ -54,10 +54,20 @@ try {
     }
     $capture = DraftWriter::captureExample($draft);
     if (!$capture) { throw new RuntimeException('Expected a capturable local entry layout.'); }
+    if ((float)$capture['fields']['maxWidthMetres']['value'] !== 3.25 || $capture['fields']['motorIncluded']['value'] !== false) {
+        throw new RuntimeException('Product specifications changed during capture.');
+    }
     $frozenPlan = ['example'=>$capture]+$plan;
+    $invalid = $frozenPlan;
+    $invalid['example']['fields']['maxWidthMetres']['value'] = 3.255;
+    try {
+        DraftWriter::create($dir,['url'=>$delivery['url'].'-invalid-number']+$delivery,$invalid,(string)$actor->id);
+        throw new LogicException('Accepted a snapshot that would lose decimal precision.');
+    } catch (RuntimeException $error) { if (!str_contains($error->getMessage(),'captured number')) { throw $error; } }
     $frozenPlan['scope'][3] = $draft->id;
     unset($frozenPlan['values']['title']);
     $draft->title = 'Changed after sync';
+    $draft->setFieldValues(['maxWidthMetres'=>2.10,'motorIncluded'=>true]);
     if (!Craft::$app->getElements()->saveElement($draft) || !Craft::$app->getElements()->deleteElement($draft)) { throw new RuntimeException('Could not edit and remove the test draft.'); }
     $draft = null;
     try {
@@ -68,7 +78,8 @@ try {
     $frozen = Entry::find()->id($frozenId)->siteId($site->id)->drafts(null)->status(null)->one();
     if (!$frozen || !$frozen->getIsUnpublishedDraft() || $frozen->title !== 'Local review'
         || $frozen->serviceCopy !== $example->serviceCopy || $frozen->adviceLink?->getUrl() !== 'https://example.org/review#advies'
-        || $frozen->bodyHeading !== 'Lokale inspectie' || trim((string)$frozen->editorNote) !== '') {
+        || $frozen->bodyHeading !== 'Lokale inspectie' || trim((string)$frozen->editorNote) !== ''
+        || (float)$frozen->maxWidthMetres !== 3.25 || $frozen->motorIncluded !== false) {
         throw new RuntimeException('The captured Craft entry lost its field data.');
     }
     echo "Craft captured title, text and Link settings survived example edit and deletion\n";

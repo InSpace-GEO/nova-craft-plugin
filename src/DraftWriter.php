@@ -16,7 +16,8 @@ final class DraftWriter
         $fields = [];
         foreach ($entry->getFieldLayout()->getCustomFields() as $field) {
             // Other field types may own nested elements or external data that only native duplication preserves.
-            if (!in_array($field::class,[\craft\fields\PlainText::class,\craft\fields\Link::class],true)) { return null; }
+            if (!in_array($field::class,[\craft\fields\PlainText::class,\craft\fields\Link::class,
+                \craft\fields\Number::class,\craft\fields\Lightswitch::class],true)) { return null; }
             $value = $entry->getFieldValue($field->handle);
             $fields[$field->handle] = ['uid'=>$field->uid,'instance'=>$field->layoutElement->uid,'type'=>$field::class,
                 'value'=>$field instanceof \craft\fields\Link ? $value?->serialize() : $value];
@@ -37,7 +38,13 @@ final class DraftWriter
                 || (isset($saved['instance']) && $saved['instance'] !== $field->layoutElement->uid)) {
                 throw new RuntimeException('A captured field changed. Review the entry layout and sync again.');
             }
-            $entry->setFieldValue($handle,$saved['value']);
+            $value = $saved['value'];
+            if ($field instanceof \craft\fields\Number && $value !== null &&
+                ((!is_float($value) && !is_int($value)) || ($field->min !== null && $value < $field->min)
+                    || ($field->max !== null && $value > $field->max) || round($value,$field->decimals) != $value)) {
+                throw new RuntimeException('A captured number no longer fits its Craft field. Review the layout and sync again.');
+            }
+            $entry->setFieldValue($handle,$value);
         }
         return $entry;
     }

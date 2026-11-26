@@ -28,9 +28,14 @@ foreach ($fixtures as $fixture) {
     $newHeadings = !$type->id || !$type->getFieldLayout()->getFieldByHandle('bodyHeading');
     $withLink = $fixture['slug'] === 'zonadvies';
     $addLink = $withLink && (!$type->id || !$type->getFieldLayout()->getFieldByHandle('adviceLink'));
+    $specs = $withLink ? [
+        'maxWidthMetres'=>[\craft\fields\Number::class,['name'=>'Maximale breedte in meters','decimals'=>2],3.25],
+        'motorIncluded'=>[\craft\fields\Lightswitch::class,['name'=>'Motor inbegrepen'],false],
+    ] : [];
+    $newSpecs = array_filter($specs,fn ($handle)=>!$type->id || !$type->getFieldLayout()->getFieldByHandle($handle),ARRAY_FILTER_USE_KEY);
     $exampleLink = ['type'=>'url','value'=>'http://localhost:18751/zonadvies/rolluiken','label'=>'Bekijk het advies',
         'target'=>'_blank','rel'=>'noopener','urlSuffix'=>'#advies'];
-    if ($newHeadings || $addLink || !$type->getFieldLayout()->getFirstElementByType(TitleField::class)) {
+    if ($newHeadings || $addLink || $newSpecs || !$type->getFieldLayout()->getFirstElementByType(TitleField::class)) {
         $layout = $type->getFieldLayout();
         $tabs = $layout->getTabs();
         $tab = $tabs[0] ?? new FieldLayoutTab(['name' => 'Content']);
@@ -43,6 +48,11 @@ foreach ($fixtures as $fixture) {
             if (!$field->id && !$fields->saveField($field)) {
                 throw new RuntimeException(json_encode($field->getErrors()));
             }
+            $elements[] = new CustomField($field);
+        }
+        foreach ($newSpecs as $handle=>[$class,$settings]) {
+            $field = $fields->getFieldByHandle($handle) ?? new $class(['handle'=>$handle]+$settings);
+            if (!$field->id && !$fields->saveField($field)) { throw new RuntimeException(json_encode($field->getErrors())); }
             $elements[] = new CustomField($field);
         }
         if ($addLink) {
@@ -81,6 +91,10 @@ foreach ($fixtures as $fixture) {
             }
         }
         if ($existing) {
+            if ($newSpecs) {
+                foreach ($newSpecs as $handle=>$spec) { $existing->setFieldValue($handle,$spec[2]); }
+                if (!Craft::$app->getElements()->saveElement($existing)) { throw new RuntimeException(json_encode($existing->getErrors())); }
+            }
             if ($addLink) {
                 $existing->setFieldValue('adviceLink',$exampleLink);
                 if (!Craft::$app->getElements()->saveElement($existing)) { throw new RuntimeException(json_encode($existing->getErrors())); }
@@ -96,6 +110,7 @@ foreach ($fixtures as $fixture) {
         [$title, $intro, $body, $note] = $row['values'];
         $entry = new Entry(['sectionId' => $section->id, 'typeId' => $type->id, 'siteId' => $site->id, 'title' => $title, 'slug' => $row['slug']]);
         if ($withLink) { $entry->setFieldValue('adviceLink',$exampleLink); }
+        foreach ($specs as $handle=>$spec) { $entry->setFieldValue($handle,$spec[2]); }
         $entry->setFieldValues(['serviceCopy' => $intro, 'demoBody' => $body, 'editorNote' => $note, 'seoTitle' => $title, 'metaDescription' => $intro] + $fixture['headings']);
         if (!Craft::$app->getElements()->saveElement($entry)) {
             throw new RuntimeException(json_encode($entry->getErrors()));
