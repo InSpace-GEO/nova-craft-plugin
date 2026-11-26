@@ -32,6 +32,7 @@
       <table><thead><tr><th>Delivery ID</th><th>Last error</th><th>Next retry</th><th>Action</th></tr></thead><tbody></tbody></table>
     </section>
     <p data-log-empty>No local delivery inspections recorded.</p>
+    <button type="button" data-check-deliveries disabled>Check for pending deliveries</button>
     <button type="button" data-refresh-log>Refresh delivery log</button>
     <table><thead><tr><th>Time</th><th>Delivery ID</th><th>Result</th></tr></thead><tbody data-delivery-log></tbody></table>
   </section>

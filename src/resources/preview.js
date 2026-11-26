@@ -8,6 +8,8 @@ function setupConnection(shell) {
   const refresh = panel.querySelector('[data-refresh]');
   const refreshLog = panel.querySelector('[data-refresh-log]');
   const buttons = [...shell.querySelectorAll('[data-panel]')];
+  const checkDeliveries = panel.querySelector('[data-check-deliveries]');
+  let deliveryOwner = null;
   let loaded = false;
   let busy = false;
 
@@ -19,14 +21,15 @@ function setupConnection(shell) {
     data.set('operation', operation);
     if (operation === 'retryDelivery') {
       data.set('delivery_id',deliveryId);
-      data.set('layoutOwner',owner);
     }
+    if (operation === 'retryDelivery' || operation === 'checkDeliveries') data.set('layoutOwner',owner);
     if (operation !== 'save') {
       for (const name of ['base_url', 'site_id', 'token', 'webhook_secret', 'posting_username','publication_mode']) data.delete(name);
     }
     form.querySelector('fieldset').disabled = true;
     refresh.disabled = true;
     refreshLog.disabled = true;
+    if (checkDeliveries) checkDeliveries.disabled = true;
     status.textContent = 'Loading…';
     try {
       const response = await fetch(form.getAttribute('action'), {method:'POST', body:data, headers:{Accept:'application/json','X-Requested-With':'XMLHttpRequest'}});
@@ -45,6 +48,7 @@ function setupConnection(shell) {
       }
       shell.dispatchEvent(new CustomEvent('nova-layout-owner',{detail:result.layoutOwner}));
       loaded = true;
+      deliveryOwner = result.can_retry_deliveries && !result.discovery_auth_status ? result.layoutOwner : null;
       refresh.disabled = !result.has_token;
       refresh.textContent = result.more_history ? 'Load more deliveries' : 'Refresh deliveries';
       history.replaceChildren();
@@ -96,6 +100,8 @@ function setupConnection(shell) {
         status.textContent = 'Delivery discovery paused (HTTP ' + result.discovery_auth_status + '). Check the website token and its delivery-read access, then save the connection to retry.';
       } else if (operation === 'retryDelivery') {
         status.textContent = 'Retry queued. Refresh the delivery log to see the result.';
+      } else if (operation === 'checkDeliveries') {
+        status.textContent = 'Delivery check queued. Refresh the delivery log to see the result.';
       } else if (result.resume_discovery) {
         status.textContent = 'Connection saved. Retrying delivery discovery.';
       } else if (refreshingLog) {
@@ -107,6 +113,7 @@ function setupConnection(shell) {
     } finally {
       form.querySelector('fieldset').disabled = !loaded;
       refreshLog.disabled = false;
+      if (checkDeliveries) checkDeliveries.disabled = !deliveryOwner;
       busy = false;
     }
   }
@@ -119,6 +126,7 @@ function setupConnection(shell) {
   }));
   form.addEventListener('submit', event => {event.preventDefault(); request('save');});
   refresh.addEventListener('click', () => request('refresh'));
+  checkDeliveries?.addEventListener('click', () => request('checkDeliveries',null,deliveryOwner));
   refreshLog.addEventListener('click', () => request('read'));
 }
 

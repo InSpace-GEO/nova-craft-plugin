@@ -29,6 +29,16 @@ try {
     Connection::handle($directory,$key,$settings+['posting_user_id'=>'test-user']);
     checkReady($notify(str_repeat('a',16385)) === 413 && $notify($body,310) === 401 && $notify($body,0,$body.' ') === 401);
     checkReady($notify(str_replace($site,'wrong-site',$body)) === 400 && $notify('{}') === 400 && !ReadyWake::pending($path));
+    $connection = Connection::handle($directory,$key,[]);
+    $manualCheck = ['operation'=>'checkDeliveries','layoutOwner'=>$connection['layoutOwner']];
+    try {
+        Connection::handle($directory,$key,['layoutOwner'=>'stale']+$manualCheck);
+        throw new LogicException('Stale connection allowed a manual delivery check.');
+    } catch (RuntimeException $e) { checkReady(!ReadyWake::pending($path)); }
+    checkReady(Connection::handle($directory,$key,$manualCheck)['resume_discovery'] && ReadyWake::pending($path));
+    $manualRuns = 0;
+    ReadyWake::drain($path,function () use (&$manualRuns) { $manualRuns++; return ['items'=>[]]; });
+    checkReady($manualRuns === 1 && !ReadyWake::pending($path));
     checkReady($notify($body) === 202 && ReadyWake::pending($path));
     ReadyWake::drain($path,fn()=>['errors'=>['discovery'=>'temporarily unavailable']]);
     checkReady(ReadyWake::pending($path));
