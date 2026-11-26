@@ -22,6 +22,22 @@ $delivery = ['id'=>'00000000-0000-4000-8000-000000000001','site_id'=>'00000000-0
 $plan = ['scope'=>[$site->id,$example->sectionId,$example->typeId,$example->id],
     'values'=>['title'=>'Local review','bodyHeading'=>'Lokale inspectie','demoBody'=>'0','adviceLink'=>'https://example.org/review'],'url_fields'=>['adviceLink'],'omit_on_create'=>['editorNote']];
 try {
+    $regional = clone $site;
+    $regional->id = -1;
+    $regional->setBaseUrl('http://localhost:18751/zonadvies/');
+    $sites = [$site,$regional];
+    if (!DraftWriter::siteOwnsUrl($regional->id,$delivery['url'],$sites)
+        || DraftWriter::siteOwnsUrl($site->id,$delivery['url'],$sites)
+        || !DraftWriter::siteOwnsUrl($site->id,'http://localhost:18751/zonadvies-extra/test',$sites)) {
+        throw new RuntimeException('Regional Craft URL ownership mismatch.');
+    }
+    $regional->setBaseUrl($site->getBaseUrl());
+    if (DraftWriter::siteOwnsUrl($site->id,$delivery['url'],$sites) || DraftWriter::siteOwnsUrl($regional->id,$delivery['url'],$sites)) {
+        throw new RuntimeException('Ambiguous Craft site bases resolved without a unique owner.');
+    }
+    $delivery['language'] = explode('-',str_replace('_','-',$site->language))[0];
+    try { DraftWriter::create($dir,['language'=>$delivery['language'].'-ZZ']+$delivery,$plan,(string)$actor->id); throw new LogicException('Accepted a different explicit region.'); }
+    catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'delivery language')) { throw $e; } }
     $material = Entry::find()->section('materiaalnotities')->slug('geolied-eiken')->one();
     $capture = $material ? DraftWriter::captureExample($material) : null;
     if (count($capture['fields']['materiaalstappen']['value'] ?? []) !== 2) { throw new RuntimeException('Install the local Matrix fixture.'); }

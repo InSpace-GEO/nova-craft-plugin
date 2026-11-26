@@ -18,7 +18,9 @@ final class DraftController extends Controller
         if ($section->type !== \craft\models\Section::TYPE_CHANNEL || !$settings?->hasUrls
             || !preg_match('~^((?:[A-Za-z0-9_-]+/)+)\{slug\}$~D',(string)$settings->uriFormat,$match)) { return null; }
         $base = rtrim($entry->getSite()->getBaseUrl(),'/');
-        if ($entry->getUrl() !== $base.'/'.$match[1].$entry->slug) { return null; }
+        if ($entry->getUrl() !== $base.'/'.$match[1].$entry->slug
+            || !\InSpace\NovaCraft\DraftWriter::siteOwnsUrl($entry->siteId,$entry->getUrl(),Craft::$app->getSites()->getAllSites(false))
+            || array_column(\craft\helpers\ElementHelper::supportedSitesForElement($entry),'siteId') !== [(int)$entry->siteId]) { return null; }
         $path = parse_url($base,PHP_URL_PATH) ?? '';
         if (!preg_match('~^(?:/[A-Za-z0-9_-]+)*$~D',$path)) { return null; }
         $prefix = $path.'/'.$match[1];

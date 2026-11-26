@@ -11,6 +11,32 @@ use RuntimeException;
 
 final class DraftWriter
 {
+    public static function siteOwnsUrl(int $siteId,string $url,array $sites): bool
+    {
+        $destination = parse_url($url);
+        if (!isset($destination['host'],$destination['scheme'])) { return false; }
+        $path = trim($destination['path'] ?? '','/').'/';
+        $port = $destination['port'] ?? ($destination['scheme'] === 'https' ? 443 : 80);
+        $best = -1;
+        $owner = null;
+        foreach ($sites as $site) {
+            $base = $site->getBaseUrl();
+            if (!$base || !$site->hasUrls) { continue; }
+            $parts = parse_url($base);
+            if ($parts === false || (isset($parts['host']) && strcasecmp($parts['host'],$destination['host']) !== 0)) { continue; }
+            $prefix = trim($parts['path'] ?? '','/');
+            if ($prefix !== '' && !str_starts_with($path,$prefix.'/')) { continue; }
+            // Craft's web request scores the base path first, then the port and scheme.
+            $scheme = $parts['scheme'] ?? $destination['scheme'];
+            $basePort = $parts['port'] ?? ($scheme === 'https' ? 443 : 80);
+            $score = strlen($prefix)*100 + ($port === $basePort ? 100 : 0) + ($scheme === $destination['scheme'] ? 10 : 0);
+            if ($score < $best) { continue; }
+            $owner = $score === $best ? null : (int)$site->id;
+            $best = $score;
+        }
+        return $owner === $siteId;
+    }
+
     public static function captureExample(Entry $entry): ?array
     {
         $sources = [];
@@ -137,12 +163,18 @@ final class DraftWriter
         }
         $language = strtolower(str_replace('_','-',(string)($delivery['language'] ?? '')));
         $nativeLanguage = strtolower(str_replace('_','-',$example->getSite()->language));
-        if ($language !== $nativeLanguage || $example->getSection()->type !== Section::TYPE_CHANNEL
-            || count(ElementHelper::supportedSitesForElement($example)) !== 1) {
-            throw new RuntimeException('The entry requires a different site, section or propagation policy.');
+        if (!in_array($language,[$nativeLanguage,explode('-',$nativeLanguage)[0]],true)) {
+            throw new RuntimeException('The delivery language does not match the Craft site of this layout.');
+        }
+        if ($example->getSection()->type !== Section::TYPE_CHANNEL
+            || array_column(ElementHelper::supportedSitesForElement($example),'siteId') !== [(int)$siteId]) {
+            throw new RuntimeException('The layout requires a channel that writes to the selected Craft site only.');
         }
         $url = $delivery['url'] ?? null;
         if (!is_string($url) || !filter_var($url,FILTER_VALIDATE_URL)) { throw new RuntimeException('A native destination URL is required.'); }
+        if (!self::siteOwnsUrl($siteId,$url,Craft::$app->getSites()->getAllSites(false))) {
+            throw new RuntimeException('The destination URL does not identify the Craft site of this layout.');
+        }
         $base = rtrim($example->getSite()->getBaseUrl(),'/').'/';
         $url = rtrim($url,'/');
         $slug = basename($url);
