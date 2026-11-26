@@ -39,6 +39,7 @@ function setupConnection(shell) {
           form.elements[name].placeholder = configured ? 'Configured · leave blank to keep' : 'Enter credential';
         }
       }
+      shell.dispatchEvent(new CustomEvent('nova-layout-owner',{detail:result.layoutOwner}));
       loaded = true;
       refresh.disabled = !result.has_token;
       refresh.textContent = result.more_history ? 'Load more deliveries' : 'Refresh deliveries';
@@ -163,7 +164,8 @@ function setupRules(form) {
   const status = form.querySelector('[data-rule-status]');
   const seo = form.querySelector('[data-seo-fields]');
   const edits = new Map();
-  const scope = () => JSON.stringify([type.value, entry.value]);
+  let owner = '';
+  const scope = () => JSON.stringify([owner,type.value,entry.value]);
   let model;
   let active;
   let ticket = 0;
@@ -342,7 +344,7 @@ function setupRules(form) {
   }
   async function load(operation = 'read') {
     if (!entry.value || shell.dataset.step !== '3') return;
-    const identity = scope();
+    let identity = scope();
     if (operation === 'read' && edits.has(identity) && (edits.get(identity).busy || Object.keys(edits.get(identity).changes).length || Object.keys(edits.get(identity).repairs).length)) {
       ticket++;
       active = identity;
@@ -372,6 +374,7 @@ function setupRules(form) {
         }
       }
       data.set('revision', String(previous.revision));
+      data.set('layoutOwner',previous.layoutOwner);
       if (previous.differentExample) {
         if (!window.confirm('Use this example for the saved design? Existing field rules and earlier revisions will be kept.')) return;
         data.set('replaceExample','1');
@@ -393,7 +396,7 @@ function setupRules(form) {
       if (saving && result?.conflict && (response.ok || response.status === 409)) {
         previous.conflict = true;
         if (active === identity) {
-          status.textContent = 'Another editor saved a newer revision. Reload the layout before saving.';
+          status.textContent = result.ownerChanged ? 'The posting connection changed. Reload the layout before saving.' : 'Another editor saved a newer revision. Reload the layout before saving.';
           reload.hidden = false;
         }
         return;
@@ -412,6 +415,12 @@ function setupRules(form) {
         }
       }
       if (seq !== ticket && operation === 'read') return;
+      next.layoutOwner = result.layoutOwner;
+      if (active === identity && owner !== result.layoutOwner) {
+        if (operation === 'reload') edits.delete(identity);
+        owner = result.layoutOwner;
+        active = identity = scope();
+      }
       edits.set(identity, next);
       updateLeaveWarning();
       if (active !== identity) return;
@@ -440,6 +449,15 @@ function setupRules(form) {
   field.addEventListener('change', renderField);
   entry.addEventListener('change', () => { model = null; search.value = ''; filter.value = ''; renderOverview(); load(); });
   form.addEventListener('nova-rules-open', () => load());
+  shell.addEventListener('nova-layout-owner',event => {
+    if (!event.detail || owner === event.detail) return;
+    owner = event.detail;
+    ticket++;
+    active = scope();
+    model = null;
+    renderOverview();
+    load();
+  });
   save.onclick = () => load('saveLayout');
   const sync = form.querySelector('[data-sync-layout]');
   sync.onclick = async () => {
@@ -451,6 +469,7 @@ function setupRules(form) {
     const data = new FormData(form);
     data.set('operation','sync');
     data.set('revision',String(model.revision));
+    data.set('layoutOwner',model.layoutOwner);
     data.set('contentType',type.value);
     if (form.dataset.ruleAction) data.set('action',form.dataset.ruleAction);
     sync.disabled = true;

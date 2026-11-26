@@ -8,7 +8,6 @@ use InSpace\NovaCraft\NativeField;
 use craft\web\Controller;
 use yii\web\BadRequestHttpException;
 use yii\web\Response;
-use InSpace\NovaCraft\LayoutRules;
 
 final class DraftController extends Controller
 {
@@ -62,6 +61,9 @@ final class DraftController extends Controller
     {
         [$entry, $handle] = $this->editableField();
         $this->requireAdmin(false);
+        $directory = Craft::$app->getPath()->getStoragePath().'/nova-private';
+        $key = Craft::$app->getConfig()->getGeneral()->securityKey;
+        $scope = [$entry->siteId, $entry->sectionId, $entry->typeId, $entry->id];
         $available = $entry->getType()->hasTitleField ? ['title'=>false] : [];
         $valueTypes = [];
         foreach ($entry->getFieldLayout()->getCustomFields() as $field) {
@@ -74,17 +76,14 @@ final class DraftController extends Controller
         try {
             $input = Craft::$app->getRequest()->getBodyParams();
             if (($input['operation'] ?? '') === 'sync') {
-                $scope = [$entry->siteId, $entry->sectionId, $entry->typeId, $entry->id];
-                $projection = LayoutRules::handle(Craft::$app->getPath()->getStoragePath().'/nova-layouts', $scope, $handle,
-                    ['operation'=>'project','name'=>$entry->title,'contentType'=>$input['contentType'] ?? null], $available, $valueTypes, true);
+                $projection = \InSpace\NovaCraft\Connection::layout($directory,$key,$scope,$handle,
+                    ['operation'=>'project','name'=>$entry->title]+$input,$available,$valueTypes);
                 if ((string)$projection['revision'] !== ($input['revision'] ?? null)) { throw new \RuntimeException('Reload the newer saved layout.'); }
                 $capture = \InSpace\NovaCraft\DraftWriter::captureExample($entry);
                 if ($capture !== null) { $projection['example'] = $capture; }
-                return $this->asJson(\InSpace\NovaCraft\Connection::syncLayout(Craft::$app->getPath()->getStoragePath().'/nova-private',
-                    Craft::$app->getConfig()->getGeneral()->securityKey, $scope, $projection) + ['exampleCaptured'=>$capture !== null]);
+                return $this->asJson(\InSpace\NovaCraft\Connection::syncLayout($directory,$key,$scope,$projection) + ['exampleCaptured'=>$capture !== null]);
             }
-            $layout = LayoutRules::handle(Craft::$app->getPath()->getStoragePath() . '/nova-layouts',
-                [$entry->siteId, $entry->sectionId, $entry->typeId, $entry->id], $handle, Craft::$app->getRequest()->getBodyParams(), $available, $valueTypes, true);
+            $layout = \InSpace\NovaCraft\Connection::layout($directory,$key,$scope,$handle,$input,$available,$valueTypes);
             $samples = [];
             foreach (array_keys($available) as $handle) {
                 $value = $handle === 'title' ? $entry->title : $entry->getFieldValue($handle);

@@ -21,6 +21,16 @@ final class Connection
         return self::transact($directory, $key, $input);
     }
 
+    public static function layout(string $directory,string $key,array $scope,string $field,array $request,array $available,array $valueTypes): array
+    {
+        return self::transact($directory,$key,['operation'=>'layout'] + compact('scope','field','request','available','valueTypes'));
+    }
+
+    private static function layoutOwner(string $origin,string $site): string
+    {
+        return hash('sha256',json_encode([$origin,$site],JSON_THROW_ON_ERROR));
+    }
+
     public static function syncLayout(string $directory, string $key, array $scope, array $projection): array
     {
         return self::transact($directory, $key, ['operation'=>'syncLayout','scope'=>$scope,'projection'=>$projection]);
@@ -83,6 +93,18 @@ final class Connection
             $state = ['base_url'=>'', 'site_id'=>'', 'token'=>'', 'webhook_secret'=>'', 'events'=>[]];
             if (is_file($file)) { $state = self::readState($file,$key); }
             $op = $input['operation'] ?? 'read';
+            $owner = self::layoutOwner($state['base_url'],$state['site_id']);
+            if ($op === 'layout') {
+                $request = $input['request'];
+                if (($request['operation'] ?? null) !== 'read' && ($request['layoutOwner'] ?? null) !== $owner) {
+                    if (($request['operation'] ?? null) === 'saveLayout') { return ['conflict'=>true,'ownerChanged'=>true]; }
+                    throw new RuntimeException('The posting connection changed. Reload the layout before continuing.');
+                }
+                $layouts = dirname($directory).'/nova-layouts';
+                if (($state['legacy_layout_owner'] ?? $owner) !== $owner) { $layouts .= '/connections/'.$owner; }
+                return LayoutRules::handle($layouts,$input['scope'],$input['field'],$request,$input['available'],$input['valueTypes'],true)
+                    + ['layoutOwner'=>$owner];
+            }
             $resumeDiscovery = false;
             if ($op === 'draft' || $op === 'deliverDraft') {
                 if ($input['origin'] !== $state['base_url'] || $input['site'] !== $state['site_id'] || !$state['token']) {
@@ -101,6 +123,8 @@ final class Connection
                 return ['draft_id'=>DraftWriter::create($directory.'/drafts',$input['snapshot'],$plan,$input['actor'])];
             }
             if ($op === 'syncLayout') {
+                if (($input['projection']['layoutOwner'] ?? $owner) !== $owner) { throw new RuntimeException('The posting connection changed. Reload the layout before synchronizing.'); }
+                unset($input['projection']['layoutOwner']);
                 if (!$state['token']) { throw new RuntimeException('Save your NOVA connection before synchronizing.'); }
                 return TemplateSync::run($directory, $state, $input['scope'], $input['projection']);
             }
@@ -123,6 +147,8 @@ final class Connection
                     throw new InvalidArgumentException('Enter an HTTPS service origin and a valid website UUID.');
                 }
                 $changed = $url !== $state['base_url'] || $site !== $state['site_id'];
+                // Existing local layouts follow the installed connection, or the first connection on a fresh site.
+                $state['legacy_layout_owner'] ??= $state['site_id'] === '' ? self::layoutOwner($url,$site) : $owner;
                 $resumeDiscovery = !$changed && self::authStatus($directory,$state) !== null;
                 if ($changed || $resumeDiscovery || ($input['token'] ?? '') !== '') { $state['auth_generation'] = bin2hex(random_bytes(16)); }
                 foreach (['token','webhook_secret'] as $field) {
@@ -188,6 +214,7 @@ final class Connection
                 } finally { if ($tmp && is_file($tmp)) { unlink($tmp); } }
             }
             return ['base_url'=>$state['base_url'], 'site_id'=>$state['site_id'], 'has_token'=>$state['token'] !== '', 'posting_username'=>$state['posting_username'] ?? '',
+                'layoutOwner'=>self::layoutOwner($state['base_url'],$state['site_id']),
                 'publication_mode'=>($state['allow_live_updates'] ?? false) ? 'delivery_updates' : (($state['allow_publish'] ?? false) ? 'delivery' : 'draft'),
                 'discovery_auth_status'=>self::authStatus($directory,$state),'resume_discovery'=>$resumeDiscovery,
                 'more_history'=>$state['more_history'] ?? false, 'has_secret'=>$state['webhook_secret'] !== '', 'log'=>array_reverse($state['log'] ?? []), 'events'=>array_values($state['events'])];
