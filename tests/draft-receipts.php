@@ -102,17 +102,54 @@ try {
         || $history[3]['publication']['native']['id'] !== $id || $history[3]['publication']['url_status'] !== 'provisional') {
         throw new RuntimeException('Incorrect receipt identity, order or native evidence.');
     }
-    // Run the shipped CLI with a separate Craft storage root and two real worker processes.
+    // Share an isolated connection between the HTTP controller and the shipped worker.
     $cliRoot = $dir.'/cli-storage';
     $private = $cliRoot.'/nova-private';
     $cliKey = Craft::$app->getConfig()->getGeneral()->securityKey;
-    \InSpace\NovaCraft\Connection::handle($private,$cliKey,['operation'=>'save','base_url'=>$origin,'site_id'=>$site,'token'=>'local-receipt-test']);
+    $secret = bin2hex(random_bytes(32));
+    \InSpace\NovaCraft\Connection::handle($private,$cliKey,['operation'=>'save','base_url'=>$origin,'site_id'=>$site,
+        'token'=>'local-receipt-test','posting_user_id'=>(string)$actor->id,'webhook_secret'=>$secret]);
     $cliFolder = $private.'/templates/'.basename($folder);
     mkdir($cliFolder,0700,true);
     copy($folder.'/'.$template.'-1.json',$cliFolder.'/'.$template.'-1.json');
     $delivery['id'] = '00000000-0000-4000-8000-000000000008';
     $delivery['url'] .= '-worker';
     file_put_contents($dir.'/history.snapshot',json_encode($delivery,JSON_THROW_ON_ERROR));
+    // Use Craft's real HTTP front controller and let its shutdown handler launch the worker.
+    $socket = stream_socket_server('tcp://127.0.0.1:0');
+    $webAddress = stream_socket_get_name($socket,false);
+    fclose($socket);
+    $web = proc_open([PHP_BINARY,'-S',$webAddress,'-t','/app/web','/app/web/index.php'],
+        [1=>['file',$dir.'/web.log','a'],2=>['file',$dir.'/web.log','a']],$pipes,'/app',['CRAFT_STORAGE_PATH'=>$cliRoot]+getenv());
+    try {
+        for ($i=0;$i<100;$i++) {
+            if ($probe=@stream_socket_client('tcp://'.$webAddress)) { fclose($probe); break; }
+            usleep(20000);
+        }
+        $body = json_encode(['event'=>'content.ready','content_id'=>'13','site'=>$site,'version'=>1],JSON_THROW_ON_ERROR);
+        $timestamp = time();
+        $signature = hash_hmac('sha256',$timestamp.'.'.$body,$secret);
+        $request = curl_init('http://'.$webAddress.'/actions/nova/ready/index');
+        curl_setopt_array($request,[CURLOPT_POSTFIELDS=>$body,CURLOPT_RETURNTRANSFER=>true,CURLOPT_TIMEOUT=>30,
+            CURLOPT_HTTPHEADER=>['Content-Type: application/json','Host: localhost:18751','X-Nova-Timestamp: '.$timestamp,'X-Nova-Signature: sha256='.$signature]]);
+        $response = curl_exec($request);
+        if (curl_getinfo($request,CURLINFO_RESPONSE_CODE) !== 202 || empty(json_decode((string)$response,true)['wake_accepted'])) {
+            throw new RuntimeException('Craft did not acknowledge the signed HTTP notification.');
+        }
+        $wake = \InSpace\NovaCraft\ReadyWake::path($private,$origin,$site);
+        for ($i=0;$i<200 && \InSpace\NovaCraft\ReadyWake::pending($wake);$i++) { usleep(100000); }
+        $events = json_decode(file_get_contents($dir.'/history'),true,flags:JSON_THROW_ON_ERROR);
+        $last = end($events);
+        if (array_column(array_slice($events,count($history)),'kind') !== ['received_complete','publication_succeeded']
+            || $last['delivery_id'] !== $delivery['id']
+            || \InSpace\NovaCraft\ReadyWake::pending($wake)) {
+            throw new RuntimeException('The signed HTTP notification did not finish the native draft and receipt.');
+        }
+        echo "Craft acknowledged a signed HTTP notification and fetched, wrote and reported the mapped draft.\n";
+    } finally {
+        proc_terminate($web);
+        proc_close($web);
+    }
     for ($pass=0;$pass<2;$pass++) {
         $child = proc_open([PHP_BINARY,__DIR__.'/../bin/inspect-deliveries.php','--work-drafts','--storagePath='.$cliRoot],
             [1=>['pipe','w'],2=>['pipe','w']],$pipes,'/app',['NOVA_POSTING_USER_ID'=>(string)$actor->id]+getenv());
@@ -122,18 +159,18 @@ try {
         fclose($pipes[2]);
         if (proc_close($child) !== 0) { throw new RuntimeException('Worker command failed: '.$output.$error); }
         $result = json_decode($output,true,flags:JSON_THROW_ON_ERROR);
-        if ($result['next_cursor'] !== '1' || $result['pending'] !== 0 || count($result['items']) !== 1-$pass) {
+        if ($result['next_cursor'] !== '1' || $result['pending'] !== 0 || count($result['items']) !== 0) {
             throw new RuntimeException('Worker command failed to resume discovery.');
         }
         if ($pass === 0) {
-            $created = Entry::find()->id($result['items'][0]['draft_id'])->siteId($example->siteId)->drafts(null)->status(null)->one();
+            $created = Entry::find()->id($last['publication']['native']['id'])->siteId($example->siteId)->drafts(null)->status(null)->one();
             if (!$created || !$created->getIsUnpublishedDraft() || $created->uri !== $uri.'-worker' || $created->bodyHeading !== 'Lokale inspectie'
                 || $created->adviceLink?->getUrl() !== 'https://example.org/advies#advies') {
                 throw new RuntimeException('Worker command did not produce the mapped native draft.');
             }
         }
     }
-    echo "Two worker command invocations discovered, wrote and acknowledged one Craft draft.\n";
+    echo "Two subsequent worker invocations resumed at the saved cursor.\n";
     $log = \InSpace\NovaCraft\Connection::handle($private,$cliKey,[])['log'];
     if ($log[0]['id'] !== $delivery['id'] || $log[0]['message'] !== 'Draft delivery confirmed · Entry ID '.$created->id) {
         throw new RuntimeException('Connection log did not identify the confirmed native draft.');
