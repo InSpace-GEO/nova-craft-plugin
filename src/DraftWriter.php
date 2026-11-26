@@ -66,6 +66,8 @@ final class DraftWriter
                         'enabled'=>$block->enabled,'collapsed'=>$block->collapsed,'fields'=>$children];
                 }
                 $value = $blocks;
+            } elseif (in_array($field::class,[\craft\fields\Entries::class,\craft\fields\Categories::class],true)) {
+                $value = array_map('intval',$field->serializeValue($entry->getFieldValue($field->handle),$entry));
             } else {
                 if (!in_array($field::class,[\craft\fields\PlainText::class,\craft\fields\Link::class,
                     \craft\fields\Number::class,\craft\fields\Lightswitch::class,\craft\fields\Email::class],true)) { return null; }
@@ -312,12 +314,15 @@ final class DraftWriter
                         throw new RuntimeException('Craft could not publish the entry at the requested URL.');
                     }
                 }
-                if ($matrixFields) {
-                    $stored = self::captureFields($draft);
-                    foreach ($matrixFields as $handle=>$field) {
+                $structured = $matrixFields + array_filter($plan['example']['fields'] ?? [],static fn ($field)=>
+                    in_array($field['type'],[\craft\fields\Entries::class,\craft\fields\Categories::class],true));
+                if ($structured) {
+                    $saved = Entry::find()->id($draft->id)->siteId($draft->siteId)->drafts(null)->status(null)->one();
+                    $stored = $saved ? self::captureFields($saved) : null;
+                    foreach ($structured as $handle=>$field) {
                         if (json_encode(TemplateSync::canonical($stored[$handle] ?? null),JSON_THROW_ON_ERROR)
                             !== json_encode(TemplateSync::canonical($field),JSON_THROW_ON_ERROR)) {
-                            throw new RuntimeException('Craft did not retain the synchronized Matrix content.');
+                            throw new RuntimeException('Craft did not retain the synchronized Matrix content or relationships.');
                         }
                     }
                 }

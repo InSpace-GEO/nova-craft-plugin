@@ -153,6 +153,15 @@ try {
         throw new RuntimeException('Public Craft entry, guest URL, receipt or replay mismatch.');
     }
     echo "Public entry, mapped guest page, final receipt and replay passed.\n";
+    $links = new DOMDocument();
+    $links->loadHTML($guest,LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+    $xp = new DOMXPath($links);
+    $related = $xp->query('//aside[@aria-label="Gerelateerde artikelen"]//a');
+    if ($related->length !== 2 || !str_ends_with($related[0]->getAttribute('href'),'/atelierprojecten/leeshoek')
+        || !str_ends_with($related[1]->getAttribute('href'),'/materiaalnotities/geolied-eiken')
+        || !str_ends_with($xp->evaluate('string(//aside[@aria-label="Onderwerpen"]//a/@href)'),'/themas/lichtregeling')) {
+        throw new RuntimeException('Published article links or category changed.');
+    }
     $live->setFieldValue('editorNote','Handmatig behouden');
     $live->setFieldValue('adviceLink',array_replace($live->adviceLink->serialize(),['urlSuffix'=>'#redactie']));
     $live->setFieldValue('measureContact',array_replace($live->measureContact->serialize(),['value'=>'mailto:eerste@example.test?subject=Bezoek','label'=>'Plan uw bezoek']));

@@ -219,3 +219,27 @@ foreach ([
         throw new RuntimeException(json_encode($category->getErrors()));
     }
 }
+
+$adviceType = $entries->getEntryTypeByHandle('novaZonadvies');
+$relatedEntries = $fields->getFieldByHandle('demoArtikelen');
+$themes = $fields->getFieldByHandle('adviesThemas') ?? new \craft\fields\Categories([
+    'name'=>'Adviesonderwerpen','handle'=>'adviesThemas','source'=>'group:'.$group->uid,
+]);
+if (!$themes->id && !$fields->saveField($themes)) { throw new RuntimeException(json_encode($themes->getErrors())); }
+$layout = $adviceType->getFieldLayout();
+$tab = $layout->getTabs()[0];
+$newRelations = [];
+foreach ([$relatedEntries,$themes] as $relation) {
+    if ($layout->getFieldByHandle($relation->handle)) { continue; }
+    $tab->setElements([...$tab->getElements(),new CustomField($relation)]);
+    $newRelations[] = $relation->handle;
+}
+if ($newRelations) {
+    if (!$entries->saveEntryType($adviceType)) { throw new RuntimeException(json_encode($adviceType->getErrors())); }
+    $relatedIds = [Entry::find()->uri('atelierprojecten/leeshoek')->one()->id,Entry::find()->uri('materiaalnotities/geolied-eiken')->one()->id];
+    $themeIds = Category::find()->groupId($group->id)->slug('lichtregeling')->ids();
+    foreach (Entry::find()->section('zonadvies')->slug(['screens','rolluiken'])->all() as $advice) {
+        $advice->setFieldValues(array_intersect_key(['demoArtikelen'=>$relatedIds,'adviesThemas'=>$themeIds],array_flip($newRelations)));
+        if (!Craft::$app->getElements()->saveElement($advice)) { throw new RuntimeException(json_encode($advice->getErrors())); }
+    }
+}

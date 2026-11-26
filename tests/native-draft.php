@@ -140,6 +140,9 @@ try {
         throw new RuntimeException('Product specifications changed during capture.');
     }
     $frozenPlan = ['example'=>$capture]+$plan;
+    $related = $capture['fields']['demoArtikelen']['value'];
+    $themes = $capture['fields']['adviesThemas']['value'];
+    if (count($related) !== 2 || count($themes) !== 1) { throw new RuntimeException('Install the ordered relation fixtures.'); }
     $invalid = $frozenPlan;
     $invalid['example']['fields']['maxWidthMetres']['value'] = 3.255;
     try {
@@ -149,7 +152,7 @@ try {
     $frozenPlan['scope'][3] = $draft->id;
     unset($frozenPlan['values']['title']);
     $draft->title = 'Changed after sync';
-    $draft->setFieldValues(['maxWidthMetres'=>2.10,'motorIncluded'=>true]);
+    $draft->setFieldValues(['maxWidthMetres'=>2.10,'motorIncluded'=>true,'demoArtikelen'=>array_reverse($related),'adviesThemas'=>[]]);
     if (!Craft::$app->getElements()->saveElement($draft) || !Craft::$app->getElements()->deleteElement($draft)) { throw new RuntimeException('Could not edit and remove the test draft.'); }
     $draft = null;
     try {
@@ -165,6 +168,9 @@ try {
         throw new RuntimeException('The captured Craft entry lost its field data.');
     }
     echo "Craft captured title, text and Link settings survived example edit and deletion\n";
+    if (array_map('intval',$frozen->demoArtikelen->ids()) !== $related || array_map('intval',$frozen->adviesThemas->ids()) !== $themes) {
+        throw new RuntimeException('The frozen example lost its ordered entries or selected categories.');
+    }
     $next = ['id'=>'00000000-0000-4000-8000-000000000005','version_number'=>2,'content_item_version_id'=>'102',
         'url'=>$delivery['url'].'-frozen','source_sha256'=>str_repeat('a',64)]+$delivery;
     $nextPlan = ['values'=>['bodyHeading'=>'Tweede advies']]+$frozenPlan;
@@ -173,7 +179,7 @@ try {
     $prior['pending'] = ['identity'=>[$next['site_id'],$next['url_id'],$next['id'],$next['content_item_version_id'],$next['source_sha256']],
         'before'=>hash('sha256',json_encode([['bodyHeading'=>$frozen->bodyHeading],false],JSON_THROW_ON_ERROR))];
     file_put_contents($journal,json_encode($prior,JSON_THROW_ON_ERROR));
-    $frozen->setFieldValue('bodyHeading','Redactionele correctie');
+    $frozen->setFieldValues(['bodyHeading'=>'Redactionele correctie','demoArtikelen'=>array_reverse($related),'adviesThemas'=>[]]);
     if (!Craft::$app->getElements()->saveElement($frozen)) { throw new RuntimeException('Could not prepare editorial edit.'); }
     try { DraftWriter::create($dir,$next,$nextPlan,(string)$actor->id); throw new LogicException('Lost a concurrent editorial change.'); }
     catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'during update recovery')) { throw $e; } }
@@ -186,6 +192,10 @@ try {
     if (DraftWriter::create($dir,$next,$nextPlan,(string)$actor->id) !== $frozenId ||
         isset(json_decode(file_get_contents($journal),true,flags:JSON_THROW_ON_ERROR)['pending'])) { throw new RuntimeException('Could not recognize applied update.'); }
     echo "Draft update recovery preserved a conflicting edit and recognized the completed native save.\n";
+    $afterUpdate = Entry::find()->id($frozenId)->siteId($site->id)->drafts(null)->status(null)->one();
+    if (array_map('intval',$afterUpdate->demoArtikelen->ids()) !== array_reverse($related) || $afterUpdate->adviesThemas->ids()) {
+        throw new RuntimeException('A mapped text update reverted editorial relationship changes.');
+    }
     $publishedId = DraftWriter::create($dir,['publication_status'=>'publish','url'=>$delivery['url'].'-live']+$delivery,$plan,(string)$actor->id,true);
     $live = Entry::find()->id($publishedId)->siteId($site->id)->one();
     if (!$live || $live->getStatus() !== Entry::STATUS_LIVE || !$live->getIsCanonical() || $live->bodyHeading !== 'Lokale inspectie') {
