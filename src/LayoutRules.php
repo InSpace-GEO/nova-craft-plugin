@@ -27,6 +27,10 @@ final class LayoutRules
 
     private static function textPurposes(string $handle, string $type, bool $optional = true, string $valueType = 'text'): array
     {
+        if (str_starts_with($handle,'label:')) {
+            return ['unmapped'=>'Keep existing label','omit'=>'Use Craft’s default link text on new entries',
+                'button_text'=>'Button text','custom'=>'Custom purpose'];
+        }
         if (in_array($valueType,['url','email'],true)) {
             return ['unmapped'=>'Keep existing content'] + ($optional ? ['omit'=>'Omit this field from new pages'] : [])
                 + ($valueType === 'email' ? ['email'=>'Email address'] : ['link_url'=>'Link URL']) + ['custom'=>'Custom purpose'];
@@ -63,6 +67,9 @@ final class LayoutRules
                 throw new InvalidArgumentException('A saved destination no longer exists: ' . $handle);
             }
             $purpose = $rule['purpose'];
+            if (str_starts_with($handle,'label:') && $purpose !== 'omit' && ($rules[substr($handle,6)]['purpose'] ?? '') === 'omit') {
+                throw new InvalidArgumentException('Keep or map the link destination to use a custom label.');
+            }
             // Retain the meaning of previously saved scalar purposes when the editor narrows its menu.
             $roles = self::textPurposes($handle, $type, $available[$handle], $valueTypes[$handle] ?? 'text');
             if (!isset($roles[$purpose])) {

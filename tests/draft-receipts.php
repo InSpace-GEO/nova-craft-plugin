@@ -40,11 +40,13 @@ try {
     $link = ['id'=>'link','label'=>'Advieslink','value_type'=>'url'] + $field;
     $email = ['id'=>'email','label'=>'Contact','value_type'=>'email'] + $field;
     $contact = ['id'=>'appointment','label'=>'Afspraak'] + $email;
-    $fields = [$field,$link,$email,$contact];
+    $caption = ['id'=>'caption','label'=>'Button text']+$field;
+    $fields = [$field,$caption,$link,$email,$contact];
     $delivery['configuration'] = ['id'=>$template,'revision'=>1,'page_type'=>'service','name'=>'Region','groups'=>[],'fields'=>$fields];
     $delivery['content'] = ['heading'=>'Lokale inspectie','link'=>'https://example.org/advies','email'=>'inspectie@example.test','appointment'=>'eerste@example.test'];
+    $delivery['content']['caption'] = 'Advies & uitleg';
     $authority = ['scope'=>$plan['scope'],'template'=>['page_type'=>'service','name'=>'Region','definition'=>['fields'=>$fields]],
-        'targets'=>['heading'=>'bodyHeading','link'=>'adviceLink','email'=>'adviceEmail','appointment'=>'measureContact'],'omissions'=>['editorNote'],
+        'targets'=>['heading'=>'bodyHeading','caption'=>'label:adviceLink','link'=>'adviceLink','email'=>'adviceEmail','appointment'=>'measureContact'],'omissions'=>['editorNote','label:measureContact'],
         'example'=>\InSpace\NovaCraft\DraftWriter::captureExample($example)];
     $folder = $dir.'/templates/'.hash('sha256',json_encode([$origin,$site],JSON_THROW_ON_ERROR));
     mkdir($folder,0700,true);
@@ -137,7 +139,8 @@ try {
     $history = json_decode(file_get_contents($dir.'/history'),true,flags:JSON_THROW_ON_ERROR);
     $publication = end($history)['publication'];
     if (!$live || !$live->getIsCanonical() || $live->getStatus() !== Entry::STATUS_LIVE || !str_contains($guest,'Lokale inspectie')
-        || !str_contains($guest,'href="mailto:eerste@example.test?subject=Inmeten"')
+        || !str_contains($guest,'href="mailto:eerste@example.test?subject=Inmeten"') || !str_contains($guest,'>Advies &amp; uitleg</a>')
+        || $live->measureContact->getLabel(true) !== null
         || $publication['cms_status'] !== 'live' || $publication['url_status'] !== 'final' || $publication['url'] !== $publish['url'] || $publicRun() !== $publicId) {
         throw new RuntimeException('Public Craft entry, guest URL, receipt or replay mismatch.');
     }
@@ -149,6 +152,7 @@ try {
     $secondVersion = ['id'=>'00000000-0000-4000-8000-000000000089','version_number'=>2,'content_item_version_id'=>'102',
         'source_sha256'=>str_repeat('c',64),'publication_status'=>'draft',
         'content'=>['heading'=>'Vervolgadvies','link'=>'https://example.org/vervolg','email'=>'vervolg@example.test','appointment'=>'planning+meet%balie@example.test']]+$publish;
+    $secondVersion['content']['caption'] = 'Lees het vervolg';
     $apply = static function (array $version) use ($dir,$key,$origin,$site,$actor,$attempt) {
         $bytes = json_encode($version,JSON_THROW_ON_ERROR);
         return \InSpace\NovaCraft\Connection::deliverDraft($dir,$key,$origin,$site,$bytes,(string)$actor->id,$attempt,'"'.hash('sha256',$bytes).'"',true);
@@ -163,7 +167,7 @@ try {
     if (end($events)['publication']['cms_status'] !== 'live' || !str_contains($guest,'Vervolgadvies') || $current->editorNote !== 'Handmatig behouden'
         || !str_contains($guest,'href="mailto:vervolg@example.test"') || $current->adviceEmail !== 'vervolg@example.test'
         || $current->measureContact->getUrl() !== 'mailto:planning+meet%25balie@example.test?subject=Bezoek' || !str_contains($guest,'Plan uw bezoek')
-        || $current->adviceLink->getUrl() !== 'https://example.org/vervolg#redactie') { throw new RuntimeException('Update lost mapped or editorial content.'); }
+        || !str_contains($guest,'>Lees het vervolg</a>') || $current->adviceLink->getUrl() !== 'https://example.org/vervolg#redactie') { throw new RuntimeException('Update lost mapped or editorial content.'); }
     foreach ([['version_number'=>1],['version_number'=>3,'domain_id'=>'999']] as $invalid) {
         try {
             $apply($invalid+['id'=>'00000000-0000-4000-8000-0000000000'.(isset($invalid['domain_id'])?'91':'90'),

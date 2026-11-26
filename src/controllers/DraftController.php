@@ -84,6 +84,7 @@ final class DraftController extends Controller
         $available = $entry->getType()->hasTitleField ? ['title'=>false] : [];
         $valueTypes = [];
         foreach ($entry->getFieldLayout()->getCustomFields() as $field) {
+            if ($field instanceof \craft\fields\Link && $field->showLabelField) { $available['label:'.$field->handle] = true; }
             if ($type = NativeField::valueType($field)) {
                 $valueTypes[$field->handle] = $type;
                 $element = $field->layoutElement;
@@ -112,10 +113,12 @@ final class DraftController extends Controller
                 foreach ($projection['template']['definition']['fields'] as &$definition) {
                     $target = $projection['targets'][$definition['id']];
                     if (isset($matrix[$target])) { $definition['label'] = $matrix[$target]['label']; }
+                    if (str_starts_with($target,'label:')) { $definition['label'] = $entry->getFieldLayout()->getFieldByHandle(substr($target,6))->name.' · Link text'; }
                 }
                 unset($definition);
                 foreach (array_unique(array_merge(array_values($projection['targets']),$projection['omissions'])) as $target) {
                     if (isset($matrix[$target])) { $target = explode(':',$target)[1]; }
+                    if (str_starts_with($target,'label:')) { $target = substr($target,6); }
                     if ($target !== 'title') {
                         $projection['instances'][$target] = $entry->getFieldLayout()->getFieldByHandle($target)->layoutElement->uid;
                     }
@@ -125,6 +128,11 @@ final class DraftController extends Controller
             $layout = \InSpace\NovaCraft\Connection::layout($directory,$key,$scope,$handle,$input,$available,$valueTypes);
             $samples = [];
             foreach (array_keys($available) as $handle) {
+                if (str_starts_with($handle,'label:')) {
+                    $link = $entry->getFieldValue(substr($handle,6));
+                    if ($link && $link->getUrl()) { $samples[$handle] = ['url'=>$link->getUrl(),'text'=>$link->getLabel() ?: $link->getUrl()]; }
+                    continue;
+                }
                 $value = isset($matrix[$handle]) ? $matrix[$handle]['sample'] : ($handle === 'title' ? $entry->title : $entry->getFieldValue($handle));
                 if ($value instanceof \craft\fields\data\LinkData) { $value = $value->getUrl(); }
                 if (is_string($value) && $value !== '') { $samples[$handle] = $value; }

@@ -24,6 +24,8 @@ Sync captures Plain Text, Link, Email, Number and Lightswitch values in private 
 
 Later edits or deletion of the example leave a captured revision usable. Sync again to capture edits. For unsupported fields and Matrix entries with scheduling or shared ownership, Craft duplicates the live example. The editor flags this dependency after sync. Revisions saved before example capture also use the live entry.
 
+For a top-level Link field with custom text enabled, choose **Link text** to map the button wording. When both its destination and label match an anchor in the preview, click the link again to switch between them. Omitting the custom label on creation uses Craft’s default text for that link type.
+
 In Content rules, select a visible Matrix block title or Plain Text field in the preview, including fields in nested blocks, or choose it from the destination list by its sequence of block numbers. Optional text can be omitted from new entries. Later deliveries find the block by its native identity. Removing or disabling that block requires review. A site with an older captured design can sync its example again to make Matrix mappings available for new entries.
 
 New layouts share their field rules across examples of the same destination and NOVA content type. When you choose another example in step 2, saving asks you to confirm the change. Syncing that revision keeps the posting-service template ID. Deliveries for an earlier revision still refer to its original example. Layouts saved before this change keep their example-specific history.

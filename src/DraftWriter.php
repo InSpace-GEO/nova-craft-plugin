@@ -155,6 +155,7 @@ final class DraftWriter
         foreach ($plan['omit_on_create'] as $handle) { $values[$handle] = null; }
         foreach ($values as $handle=>$value) {
             if (isset($matrix[$handle])) { continue; }
+            if (str_starts_with($handle,'label:')) { continue; }
             if ($handle === 'title' && $example->getType()->hasTitleField && is_string($value) && trim($value) !== '') {
                 $attributes['title'] = $value;
                 continue;
@@ -236,12 +237,17 @@ final class DraftWriter
                 $record = ['uid'=>StringHelper::UUID(),'identity'=>$identity,'version'=>$delivery['version_number'],'owner'=>$owner];
             }
             $elements = Craft::$app->getElements();
+            $labels = array_filter($values,static fn ($handle)=>str_starts_with($handle,'label:'),ARRAY_FILTER_USE_KEY);
+            foreach ($labels as $handle=>$value) {
+                $parent = substr($handle,6);
+                $attributes['fieldValues'][$parent] = self::withLabel($example,$parent,$value,$attributes['fieldValues'] ?? []);
+            }
             if ($elements->getElementByUri($uri,$siteId,false) || Entry::find()->siteId($siteId)->uri($uri)->status(null)->drafts(null)->exists()) {
                 throw new RuntimeException('The destination URL is already in use.');
             }
             self::store($path,$record);
             $matrixFields = array_filter($plan['example']['fields'] ?? [],static fn ($field)=>$field['type'] === \craft\fields\Matrix::class);
-            $draft = Craft::$app->getDb()->transaction(function () use ($elements,$example,$attributes,$record,$uri,$actor,$captured,$publish,$url,$matrixFields,$plan) {
+            $draft = Craft::$app->getDb()->transaction(function () use ($elements,$example,$attributes,$record,$uri,$actor,$captured,$publish,$url,$matrixFields,$plan,$labels) {
                 if ($captured) {
                     $draft = $example;
                     Craft::configure($draft,$attributes+['uid'=>$record['uid']]);
@@ -285,6 +291,12 @@ final class DraftWriter
                         }
                     }
                 }
+                if ($labels) {
+                    $saved = Entry::find()->id($draft->id)->siteId($draft->siteId)->drafts(null)->status(null)->one();
+                    foreach ($labels as $handle=>$value) {
+                        if (self::fieldValue($saved,$handle,$plan) !== ($value ?? '')) { throw new RuntimeException('Craft did not retain the link text.'); }
+                    }
+                }
                 return $draft;
             });
             self::store($path,$record + ['committed'=>true]);
@@ -304,6 +316,7 @@ final class DraftWriter
             }
             $blockEdits = [];
             foreach ($values as $handle=>$value) {
+                if (str_starts_with($handle,'label:')) { continue; }
                 if (str_starts_with($handle,'matrix:')) {
                     if ($current[$handle] === $value) { continue; }
                     [$source,$child] = array_slice(explode(':',$handle),-2);
@@ -319,6 +332,11 @@ final class DraftWriter
                     $value = self::linkAttributes($entry,$handle,$type,$value);
                 }
                 $entry->setFieldValue($handle,$value);
+            }
+            foreach ($values as $handle=>$value) {
+                if (!str_starts_with($handle,'label:')) { continue; }
+                $parent = substr($handle,6);
+                $entry->setFieldValue($parent,self::withLabel($entry,$parent,$value));
             }
             if ($publish) {
                 $entry->setScenario(Entry::SCENARIO_LIVE);
@@ -352,6 +370,20 @@ final class DraftWriter
             throw new RuntimeException('Cannot verify updated Craft fields, status and URL.');
         }
         return $saved;
+    }
+
+    private static function withLabel(Entry $entry,string $parent,?string $value,array $pending = []): ?array
+    {
+        $field = $entry->getFieldLayout()->getFieldByHandle($parent);
+        if (!$field instanceof \craft\fields\Link || !$field->showLabelField) { throw new RuntimeException('The Craft link no longer supports custom text.'); }
+        $settings = array_key_exists($parent,$pending) ? $pending[$parent] : $entry->getFieldValue($parent)?->serialize();
+        if (!$settings && $value !== null && $value !== '') { throw new RuntimeException('A custom label needs a populated link destination.'); }
+        if (!$settings) { return null; }
+        $settings = ['label'=>$value === '' ? null : $value]+$settings;
+        if (($field->normalizeValue($settings,$entry)?->serialize()['label'] ?? '') !== ($value ?? '')) {
+            throw new RuntimeException('Craft cannot retain the supplied custom link text.');
+        }
+        return $settings;
     }
 
     private static function linkAttributes(Entry $entry,string $handle,string $type,string $value): array
@@ -390,6 +422,10 @@ final class DraftWriter
 
     public static function fieldValue(Entry $entry,string $handle,array $plan): mixed
     {
+        if (str_starts_with($handle,'label:')) {
+            $link = $entry->getFieldValue(substr($handle,6));
+            return $link instanceof \craft\fields\data\LinkData ? ($link->getLabel(true) ?? '') : '';
+        }
         if (str_starts_with($handle,'matrix:')) {
             $entry = MatrixTargets::block($entry,$handle,$plan);
             $handle = substr($handle,strrpos($handle,':')+1);

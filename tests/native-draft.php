@@ -176,6 +176,14 @@ try {
         throw new RuntimeException('Publishing from a live example did not create a live canonical entry.');
     }
     echo "Craft native draft, field preservation, omission, actor, replay, URL collision and guest visibility passed\n";
+    $settings = $live->adviceLink->serialize();
+    $labelDelivery = ['url'=>$delivery['url'].'-live','publication_status'=>'publish']+$next;
+    $labelPlan = ['values'=>['label:adviceLink'=>'Bekijk alle opties'],'omit_on_create'=>[]]+$plan;
+    DraftWriter::create($dir,$labelDelivery,$labelPlan,(string)$actor->id,true,true);
+    $savedLink = Entry::find()->id($publishedId)->one()->adviceLink;
+    if ($savedLink->serialize() !== array_replace($settings,['label'=>'Bekijk alle opties'])) {
+        throw new RuntimeException('A label-only update changed another native link property.');
+    }
     $measurement = Entry::find()->section('inmeetadvies')->slug('twee-ramen')->one();
     $capture = DraftWriter::captureExample($measurement);
     $downstairs = $capture['fields']['bodyHeading'];

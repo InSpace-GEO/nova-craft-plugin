@@ -687,6 +687,21 @@ function setup(form) {
     const linkFields = new Set([...field.options].filter(option => option.dataset.valueType === 'url').map(option => option.value));
     const emailFields = new Set([...field.options].filter(option => option.dataset.valueType === 'email').map(option => option.value));
     for (const [handle, value] of Object.entries(values)) {
+      if (handle.startsWith('label:')) {
+        if (marked.has(handle)) continue;
+        const parent = handle.slice(6);
+        let href;
+        try { href = new URL(value.url, region.ownerDocument.baseURI).href; }
+        catch { continue; }
+        const links = [...region.querySelectorAll('a[href]')].filter(node => {
+          const marker = node.closest('[data-nova-field]');
+          return (!marker || marker.dataset.novaField === parent) && node.href === href &&
+            !node.closest('nav,footer,[hidden],[aria-hidden="true"]') && node.getClientRects().length &&
+            normalize(node.textContent) === normalize(value.text);
+        });
+        if (links.length === 1) byHandle.set(handle,links);
+        continue;
+      }
       if (/^(seo|meta)_?(title|description)$/i.test(handle)) continue;
       if (emailFields.has(handle)) {
         const href = /^mailto:/i.test(value) ? new URL(value).href : 'mailto:' + value;
@@ -771,6 +786,11 @@ function setup(form) {
         const marker = event.target.closest('[data-nova-field]');
         const candidates = [...targets(region)].filter(([handle,nodes]) =>
           nodes.some(node => marker ? node === marker : node.contains(event.target)));
+        if (candidates.length === 2) {
+          const label = candidates.find(([handle]) => handle.startsWith('label:'));
+          const destination = label && candidates.find(([handle]) => handle === label[0].slice(6));
+          if (destination) candidates.splice(candidates.indexOf(field.value === destination[0] ? destination : label),1);
+        }
         if (candidates.length !== 1) {
           status.textContent = 'This part of the template has no unique entry field. Choose a destination from the field list.';
           return;
@@ -784,6 +804,11 @@ function setup(form) {
     if (matches?.length) {
       const label = field.selectedOptions[0].textContent.trim();
       status.textContent = 'Highlighted ' + label + (matches.length > 1 ? ' in ' + matches.length + ' places.' : '.');
+      const isLabel = field.value.startsWith('label:');
+      const paired = inventory.get(isLabel ? field.value.slice(6) : 'label:'+field.value);
+      if (paired?.some(node => matches.includes(node))) {
+        status.textContent += isLabel ? ' Click the link again to select its destination.' : ' Click the link again to select its text.';
+      }
       const inView = matches.some(node => {
         const rect = node.getBoundingClientRect();
         return rect.bottom > 0 && rect.top < frame.clientHeight - 40;

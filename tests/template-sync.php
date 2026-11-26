@@ -69,6 +69,9 @@ try {
     $available['adviceEmail'] = true;
     $types = [$link=>'url','adviceEmail'=>'email'];
     LayoutRules::handle("$dir/layouts",$scope,'adviceEmail',['revision'=>'3','purpose'=>'email']+$rules,$available,$types);
+    $caption = 'label:'.$link;
+    $available[$caption] = true;
+    LayoutRules::handle("$dir/layouts",$scope,$caption,['revision'=>'4','purpose'=>'button_text']+$rules,$available,$types);
     $urlProjection = LayoutRules::handle("$dir/layouts",$scope,$link,$project,$available,$types);
     $urlProjection += ['design'=>$design,'source'=>$scope];
     $latest = $sync($urlProjection);
@@ -80,6 +83,10 @@ try {
     $urlDelivery = ['configuration'=>$config,'content'=>$delivery['content']+[$urlId=>'https://example.org/test']]+$delivery;
     checked($resolve($urlDelivery)['values'][$link] === 'https://example.org/test');
     checked($resolve($urlDelivery)['url_fields'] === [$link]);
+    $captionId = array_search($caption,$urlProjection['targets'],true);
+    checked(array_column($config['fields'],'value_type','id')[$captionId] === 'text');
+    $urlDelivery['content'][$captionId] = 'Meer informatie';
+    checked($resolve($urlDelivery)['values'][$caption] === 'Meer informatie');
     $emailId = array_search('adviceEmail',$urlProjection['targets'],true);
     checked(array_column($config['fields'],'value_type','id')[$emailId] === 'email');
     $urlDelivery['content'][$emailId] = 'sales@example.test';
