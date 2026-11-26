@@ -96,3 +96,10 @@
 .nova-editor [data-field-results] button { display:grid; gap:2px; padding:8px 10px; text-align:left; overflow-wrap:anywhere; background:white; color:var(--nova-ink); border:1px solid var(--nova-line); border-radius:6px; cursor:pointer; font:inherit; }
 .nova-editor [data-field-results] button[aria-pressed="true"] { border-color:var(--nova-accent); background:#f3e9fa; }
 .nova-editor [data-field-results] button span { color:var(--nova-muted); font-size:.9em; }
+
+.nova-preview-key { display:flex; flex-wrap:wrap; gap:4px 14px; color:var(--nova-muted); font-size:.85em; }
+.nova-preview-key span::before { content:""; display:inline-block; width:1em; height:.65em; border:1px dashed #8511d9; margin-inline-end:5px; }
+.nova-preview-key .nova-key-mapped::before { border:2px solid #2e9e50; }
+.nova-preview-key .nova-key-omit::before { border:2px dashed #b42318; }
+.nova-preview-key .nova-key-selected::before { border:3px solid #8511d9; }
+.nova-preview-key .nova-key-mixed::before { border:3px double #875d00; }
