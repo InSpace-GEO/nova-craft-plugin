@@ -71,7 +71,8 @@ function setupConnection(shell) {
         row.insertCell().textContent = job.id;
         row.insertCell().textContent = job.error;
         const date = new Date(job.due*1000);
-        row.insertCell().textContent = job.blocked ? 'Stopped after '+job.failures+' failed attempts' : !job.due ? 'Queued' : Number.isFinite(date.getTime()) ? date.toLocaleString() : 'Waiting for posting-service';
+        row.insertCell().textContent = job.block_reason === 'remote_identity_conflict' ? 'Review delivery conflict before resuming'
+          : job.blocked ? 'Stopped after '+job.failures+' failed attempts' : !job.due ? 'Queued' : Number.isFinite(date.getTime()) ? date.toLocaleString() : 'Waiting for posting-service';
         const retry = document.createElement('button');
         retry.type = 'button';
         retry.textContent = job.blocked ? 'Resume delivery' : 'Retry delivery';

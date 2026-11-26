@@ -146,6 +146,10 @@ try {
             throw new RuntimeException('The signed HTTP notification did not finish the native draft and receipt.');
         }
         $state = \InSpace\NovaCraft\Connection::handle($private,$cliKey,[]);
+        $blocked = array_column($state['failed_deliveries'],null,'id')['00000000-0000-4000-8000-0000000000dc'] ?? [];
+        if (($blocked['block_reason'] ?? null) !== 'remote_identity_conflict' || !$blocked['blocked'] || $blocked['failures'] !== 1) {
+            throw new RuntimeException('HTTP 412 did not block the conflicting delivery on its first fetch.');
+        }
         $goneId = '00000000-0000-4000-8000-0000000000de';
         $goneLogs = array_values(array_filter($state['log'],fn ($row)=>$row['id'] === $goneId));
         if (count($goneLogs) !== 1 || $goneLogs[0]['message'] !== 'Delivery superseded by posting-service (HTTP 410)'
@@ -351,7 +355,21 @@ try {
         throw new RuntimeException('A withdrawn attempt lost its evidence or resent a receipt.');
     }
     echo "A withdrawn attempt retained its snapshot and pending receipt without resending.\n";
+    $conflict = ['id'=>'00000000-0000-4000-8000-0000000000cc','url'=>$delivery['url'].'-conflict']+$delivery;
+    touch($historyFile.'.conflict');
+    try { $apply($conflict); throw new LogicException('Accepted a conflicting receipt.'); }
+    catch (\InSpace\NovaCraft\ServiceReadError $e) { if ($e->getCode() !== 409) { throw $e; } }
+    $confirmedId = $apply($conflict);
+    $history = json_decode(file_get_contents($historyFile),true,flags:JSON_THROW_ON_ERROR);
+    $events = array_values(array_filter($history,fn ($event)=>$event['delivery_id'] === $conflict['id']));
+    if (array_column($events,'kind') !== ['received_complete','publication_succeeded','publication_succeeded']
+        || $events[1] !== $events[2] || (string)$confirmedId !== $events[1]['publication']['native']['id']) {
+        throw new RuntimeException('Resolving the receipt conflict changed the saved native identity or receipt.');
+    }
+    echo "A conflict after the native save retained the same page and receipt on resume.\n";
 } finally {
+    $conflictPage = Entry::find()->uri($uri.'-conflict')->siteId($example->siteId)->drafts(null)->status(null)->one();
+    if ($conflictPage && $conflictPage->getIsUnpublishedDraft() && $conflictPage->slug === $slug.'-conflict') { Craft::$app->getElements()->deleteElement($conflictPage); }
     if (isset($matrixUri)) {
         $matrixPage = Entry::find()->uri($matrixUri)->siteId($example->siteId)->drafts(null)->status(null)->one();
         if ($matrixPage && $matrixPage->slug === $slug) { Craft::$app->getElements()->deleteElement($matrixPage); }

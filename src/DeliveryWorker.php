@@ -35,7 +35,7 @@ final class DeliveryWorker
         foreach ($queue['pending'] + ($queue['blocked'] ?? []) as $id=>$job) {
             if (!$job['failures']) { continue; }
             $rows[] = ['id'=>$id,'failures'=>$job['failures'],'due'=>$job['due'],'error'=>$job['error'] ?? 'Delivery processing failed.',
-                'blocked'=>isset($queue['blocked'][$id]),'retry_allowed'=>($job['service_due'] ?? $job['due']) <= time()];
+                'blocked'=>isset($queue['blocked'][$id]),'block_reason'=>$job['block_reason'] ?? null,'retry_allowed'=>($job['service_due'] ?? $job['due']) <= time()];
         }
         return $rows;
     }
@@ -145,9 +145,11 @@ final class DeliveryWorker
                     $job['error'] = $e instanceof ServiceReadError || ($e::class === RuntimeException::class && dirname($e->getFile()) === __DIR__)
                         ? mb_substr($e->getMessage(),0,512) : 'Delivery processing failed.';
                     unset($state['pending'][$id]);
-                    if ($job['failures'] >= 8) {
+                    $conflict = $e instanceof ServiceReadError && in_array($e->getCode(),[409,412],true);
+                    if ($conflict || $job['failures'] >= 8) {
+                        $job['block_reason'] = $conflict ? 'remote_identity_conflict' : 'retry_limit';
                         $state['blocked'][$id] = $job;
-                        $completed[] = ['delivery_id'=>$id,'status'=>'blocked','reason'=>'retry_limit'];
+                        $completed[] = ['delivery_id'=>$id,'status'=>'blocked','reason'=>$job['block_reason']];
                     } else {
                         $errors[$id] = $e->getMessage();
                         $state['pending'][$id] = $job;
