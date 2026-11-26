@@ -18,20 +18,23 @@ final class MatrixTargets
         return vsprintf('%s%s-%s-%s-%s-%s%s%s',str_split(bin2hex(substr($bytes,0,16)),4));
     }
 
-    public static function fields(array $capture): array
+    public static function fields(array $capture,string $path = 'matrix:',string $label = ''): array
     {
         $fields = [];
         foreach ($capture['matrixSources'] ?? [] as $parent=>$sources) {
+            if ($parent === '@children') { continue; }
             foreach ($sources as $i=>$source) {
                 $block = $capture['fields'][$parent]['value'][$i];
                 if (!$block['enabled']) { continue; }
                 $type = Craft::$app->getEntries()->getEntryType($block['typeUid']);
                 if (!$type) { continue; }
-                $prefix = "matrix:$parent:$source:";
-                $name = $parent.' · '.($i+1).' · ';
+                $prefix = $path.$parent.':'.$source.':';
+                $name = $label.$parent.' · '.($i+1).' · ';
                 if ($type->hasTitleField) {
                     $fields[$prefix.'title'] = ['label'=>$name.'Title','sample'=>$block['title'],'optional'=>false];
                 }
+                $nested = $capture['matrixSources']['@children'][$source] ?? [];
+                if ($nested) { $fields += self::fields(['matrixSources'=>$nested,'fields'=>$block['fields']],$prefix,$name); }
                 foreach ($block['fields'] as $child=>$saved) {
                     $field = $type->getFieldLayout()->getFieldByHandle($child);
                     if ($saved['type'] === PlainText::class && $field instanceof PlainText && $field->layoutElement->uid === $saved['instance']) {
@@ -53,29 +56,50 @@ final class MatrixTargets
             if (!isset($allowed[$handle]) || ($value === null && !$allowed[$handle]['optional']) || ($value !== null && !is_string($value))) {
                 throw new RuntimeException('The synchronized Matrix field changed or cannot be omitted.');
             }
-            [, $parent,$source,$child] = explode(':',$handle);
-            $index = array_search($source,$plan['example']['matrixSources'][$parent],true);
-            $block = &$plan['example']['fields'][$parent]['value'][$index];
+            $child = substr($handle,strrpos($handle,':')+1);
+            $fields = &$plan['example']['fields'];
+            foreach (self::path($plan['example'],$handle) as [$parent,$source,$index]) {
+                $block = &$fields[$parent]['value'][$index];
+                $fields = &$block['fields'];
+            }
             if ($child === 'title') {
                 if (trim((string)$value) === '') { throw new RuntimeException('A Matrix entry title is required.'); }
                 $block['title'] = $value;
             } else { $block['fields'][$child]['value'] = $value; }
-            unset($block);
+            unset($block,$fields);
         }
         return array_fill_keys(array_keys($matrix),true);
     }
 
+    private static function path(array $capture,string $handle): array
+    {
+        $parts = array_slice(explode(':',$handle),1,-1);
+        if (!$parts || count($parts)%2) { throw new RuntimeException('Invalid Matrix destination.'); }
+        $sources = $capture['matrixSources'] ?? [];
+        $fields = $capture['fields'];
+        $path = [];
+        foreach (array_chunk($parts,2) as [$parent,$source]) {
+            $index = array_search($source,$sources[$parent] ?? [],true);
+            if ($index === false) { throw new RuntimeException('The Matrix destination is missing from the synchronized design.'); }
+            $expected = $fields[$parent]['value'][$index];
+            $path[] = [$parent,$source,$index,$expected['typeUid']];
+            $fields = $expected['fields'];
+            $sources = $sources['@children'][$source] ?? [];
+        }
+        return $path;
+    }
+
     public static function block(Entry $owner,string $handle,array $plan): Entry
     {
-        [, $parent,$source,$child] = explode(':',$handle);
-        $field = $owner->getFieldLayout()->getFieldByHandle($parent);
-        $index = array_search($source,$plan['example']['matrixSources'][$parent] ?? [],true);
-        $expected = $index === false ? null : $plan['example']['fields'][$parent]['value'][$index];
-        $block = $expected && $field instanceof Matrix ? Entry::find()->uid(self::uid($owner->uid,$source))
-            ->owner($owner)->fieldId($field->id)->siteId($owner->siteId)->status(null)->one() : null;
-        if (!$block || !$block->enabled || !$block->getEnabledForSite() || $block->primaryOwnerId != $owner->id || $block->getType()->uid !== $expected['typeUid']) {
-            throw new RuntimeException('The mapped Matrix block was removed, disabled or changed. Review the destination entry.');
+        foreach (self::path($plan['example'],$handle) as [$parent,$source,,$typeUid]) {
+            $field = $owner->getFieldLayout()->getFieldByHandle($parent);
+            $block = $field instanceof Matrix ? Entry::find()->uid(self::uid($owner->uid,$source))
+                ->owner($owner)->fieldId($field->id)->siteId($owner->siteId)->status(null)->one() : null;
+            if (!$block || !$block->enabled || !$block->getEnabledForSite() || $block->primaryOwnerId != $owner->id || $block->getType()->uid !== $typeUid) {
+                throw new RuntimeException('The mapped Matrix block was removed, disabled or changed. Review the destination entry.');
+            }
+            $owner = $block;
         }
-        return $block;
+        return $owner;
     }
 }

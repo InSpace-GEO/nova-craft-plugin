@@ -51,6 +51,26 @@ foreach ($fixtures as $fixture) {
             'new1'=>['type'=>'novaMateriaalstap','title'=>'Controleer het licht','fields'=>['demoBody'=>'Bekijk het materiaal bij daglicht.']],
             'new2'=>['type'=>'novaMateriaalstap','title'=>'Vergelijk de afwerking','fields'=>['demoBody'=>'Leg de stalen naast elkaar.']],
         ]];
+        if (!$blockType->getFieldLayout()->getFieldByHandle('controlepunten')) {
+            $point = $entries->getEntryTypeByHandle('novaControlepunt');
+            if (!$point) {
+                $point = new EntryType(['name'=>'Controlepunt','handle'=>'novaControlepunt']);
+                $layout = $point->getFieldLayout();
+                $tab = new FieldLayoutTab(['name'=>'Inhoud']);
+                $tab->setLayout($layout);
+                $tab->setElements([new TitleField(),new CustomField($fields->getFieldByHandle('demoBody'))]);
+                $layout->setTabs([$tab]);
+                $point->setFieldLayout($layout);
+                if (!$entries->saveEntryType($point)) { throw new RuntimeException(json_encode($point->getErrors())); }
+            }
+            $points = $fields->getFieldByHandle('controlepunten') ?? new \craft\fields\Matrix([
+                'name'=>'Controlepunten','handle'=>'controlepunten','entryTypes'=>[$point],
+            ]);
+            if (!$points->id && !$fields->saveField($points)) { throw new RuntimeException(json_encode($points->getErrors())); }
+            $tab = $blockType->getFieldLayout()->getTabs()[0];
+            $tab->setElements([...$tab->getElements(),new CustomField($points)]);
+            if (!$entries->saveEntryType($blockType)) { throw new RuntimeException(json_encode($blockType->getErrors())); }
+        }
     }
     $newSpecs = array_filter($specs,fn ($handle)=>!$type->id || !$type->getFieldLayout()->getFieldByHandle($handle),ARRAY_FILTER_USE_KEY);
     $exampleLink = ['type'=>'url','value'=>'http://localhost:18751/zonadvies/rolluiken','label'=>'Bekijk het advies',
@@ -136,6 +156,16 @@ foreach ($fixtures as $fixture) {
             throw new RuntimeException(json_encode($entry->getErrors()));
         }
     }
+}
+
+$material = Entry::find()->section('materiaalnotities')->slug('geolied-eiken')->one();
+$step = $material->materiaalstappen->title('Vergelijk de afwerking')->one();
+if ($step && !$step->controlepunten->status(null)->exists()) {
+    $step->setFieldValue('controlepunten',[
+        'new1'=>['type'=>'novaControlepunt','title'=>'Bekijk de nerf','fields'=>['demoBody'=>'Volg de lijnen van het eiken.']],
+        'new2'=>['type'=>'novaControlepunt','title'=>'Voel het oppervlak','fields'=>['demoBody'=>'Controleer de randen van de staal.']],
+    ]);
+    if (!Craft::$app->getElements()->saveElement($step)) { throw new RuntimeException(json_encode($step->getErrors())); }
 }
 
 $categories = Craft::$app->getCategories();

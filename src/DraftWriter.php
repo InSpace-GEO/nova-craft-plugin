@@ -30,9 +30,11 @@ final class DraftWriter
                         || $block->expiryDate || $block->postDate > \craft\helpers\DateTimeHelper::now() || $block->getIsDraft()) {
                         return null;
                     }
-                    $children = self::captureFields($block);
+                    $nested = $sources === null ? null : [];
+                    $children = self::captureFields($block,$nested);
                     if ($children === null) { return null; }
                     if ($sources !== null) { $sources[$field->handle][] = $block->uid; }
+                    if ($nested) { $sources['@children'][$block->uid] = $nested; }
                     $blocks[] = ['typeUid'=>$block->getType()->uid,'title'=>$block->getType()->hasTitleField ? $block->title : null,
                         'slug'=>$block->getType()->showSlugField ? $block->slug : null,
                         'enabled'=>$block->enabled,'collapsed'=>$block->collapsed,'fields'=>$children];
@@ -84,11 +86,10 @@ final class DraftWriter
                     if (!$type) { throw new RuntimeException('A captured Matrix entry type changed. Review the layout and sync again.'); }
                     $child = new Entry(['siteId'=>$entry->siteId,'typeId'=>$type->id,'fieldId'=>$field->id]);
                     $child->setOwner($entry);
-                    $blocks['new'.($index+1)] = ['type'=>$type->handle,'fields'=>self::restoreFields($child,$block['fields'])]
-                        + array_intersect_key($block,array_flip(['title','slug','enabled','collapsed']));
-                    if (isset($sources[$handle][$index])) {
-                        $blocks['new'.($index+1)]['uid'] = MatrixTargets::uid($entry->uid,$sources[$handle][$index]);
-                    }
+                    $source = $sources[$handle][$index] ?? null;
+                    if ($source) { $child->uid = MatrixTargets::uid($entry->uid,$source); }
+                    $blocks['new'.($index+1)] = ['type'=>$type->handle,'fields'=>self::restoreFields($child,$block['fields'],$sources['@children'][$source] ?? [])]
+                        + ($source ? ['uid'=>$child->uid] : []) + array_intersect_key($block,array_flip(['title','slug','enabled','collapsed']));
                 }
                 $value = $blocks;
             }
@@ -305,7 +306,7 @@ final class DraftWriter
             foreach ($values as $handle=>$value) {
                 if (str_starts_with($handle,'matrix:')) {
                     if ($current[$handle] === $value) { continue; }
-                    [, $parent,$source,$child] = explode(':',$handle);
+                    [$source,$child] = array_slice(explode(':',$handle),-2);
                     $block = $blockEdits[$source] ??= MatrixTargets::block($entry,$handle,$plan);
                     if (!$block->canSave(Craft::$app->getUser()->getIdentity())) { throw new RuntimeException('The posting user cannot edit this Matrix block.'); }
                     if ($child === 'title') { $block->title = $value; }
@@ -391,7 +392,7 @@ final class DraftWriter
     {
         if (str_starts_with($handle,'matrix:')) {
             $entry = MatrixTargets::block($entry,$handle,$plan);
-            $handle = explode(':',$handle)[3];
+            $handle = substr($handle,strrpos($handle,':')+1);
         }
         return $handle === 'title' ? $entry->title : $entry->getFieldValue($handle);
     }

@@ -31,12 +31,16 @@ try {
     $heading = "matrix:materiaalstappen:$second:title";
     $paragraph = "matrix:materiaalstappen:$second:demoBody";
     $omit = "matrix:materiaalstappen:$first:demoBody";
+    [,$edge] = $capture['matrixSources']['@children'][$second]['controlepunten'];
+    $edgeBody = "matrix:materiaalstappen:$second:controlepunten:$edge:demoBody";
     $matrixPlan['values'] += [$heading=>'Afwerking beoordelen',$paragraph=>'Vergelijk de nerven.'];
     $matrixPlan['omit_on_create'][] = $omit;
     $matrixPlan['example']['fields']['materiaalstappen']['value'][] = ['enabled'=>false,'title'=>'Verborgen materiaalstap']+$capture['fields']['materiaalstappen']['value'][0];
     $matrixUrl = 'http://localhost:18751/materiaalnotities/'.$slug;
     $matrixDelivery = ['url'=>$matrixUrl,'publication_status'=>'publish']+$delivery;
-    $matrixDraftId = DraftWriter::create($dir,['url'=>$matrixUrl.'-draft']+$delivery,$matrixPlan,(string)$actor->id);
+    $olderPlan = $matrixPlan;
+    unset($olderPlan['example']['matrixSources']['@children'][$second]);
+    $matrixDraftId = DraftWriter::create($dir,['url'=>$matrixUrl.'-draft']+$delivery,$olderPlan,(string)$actor->id);
     $matrixDraft = Entry::find()->id($matrixDraftId)->drafts(null)->status(null)->one();
     if (!$matrixDraft->getIsUnpublishedDraft() || $matrixDraft->materiaalstappen->status(null)->count() != 3) {
         throw new RuntimeException('The native draft lost its disabled Matrix block.');
@@ -55,19 +59,27 @@ try {
         throw new RuntimeException('Matrix storefront visibility did not match the synchronized design.');
     }
     $blocks[1]->setFieldValue('demoBody','Bewaar deze redactionele correctie.');
+    $checks = $blocks[1]->controlepunten->all();
+    $reverse = array_reverse(array_column($checks,'id'));
+    $blocks[1]->setFieldValue('controlepunten',['sortOrder'=>$reverse]);
     if (!Craft::$app->getElements()->saveElement($blocks[1])) { throw new RuntimeException('Could not save the local editorial change.'); }
     $matrixUpdate = ['id'=>'00000000-0000-4000-8000-000000000010','version_number'=>2,'content_item_version_id'=>'102',
         'source_sha256'=>str_repeat('d',64)]+$matrixDelivery;
-    DraftWriter::create($dir,$matrixUpdate,['values'=>['title'=>'Materiaaltest bijgewerkt',$heading=>'Eindcontrole']]+$matrixPlan,(string)$actor->id,true,true);
+    DraftWriter::create($dir,$matrixUpdate,['values'=>['title'=>'Materiaaltest bijgewerkt',$heading=>'Eindcontrole',$edgeBody=>'Nieuwe randcontrole.']]+$matrixPlan,(string)$actor->id,true,true);
     $revisedBlock = Entry::find()->id($blocks[1]->id)->one();
     if ($revisedBlock->title !== 'Eindcontrole' || $revisedBlock->demoBody !== 'Bewaar deze redactionele correctie.') {
         throw new RuntimeException('Updating the parent overwrote an editorial Matrix change.');
+    }
+    $reordered = $revisedBlock->controlepunten->all();
+    if (array_column($reordered,'id') !== $reverse || $reordered[0]->demoBody !== 'Nieuwe randcontrole.'
+        || $reordered[1]->demoBody !== 'Volg de lijnen van het eiken.') {
+        throw new RuntimeException('Nested Matrix update lost the editorial order or wrote to the wrong point.');
     }
     $revisedBlock->enabled = false;
     if (!Craft::$app->getElements()->saveElement($revisedBlock)) { throw new RuntimeException('Could not disable the mapped test block.'); }
     $third = ['id'=>'00000000-0000-4000-8000-000000000011','version_number'=>3,'content_item_version_id'=>'103']+$matrixUpdate;
     try {
-        DraftWriter::create($dir,$third,['values'=>['title'=>'Should remain unchanged',$heading=>'Wrong block']]+$matrixPlan,(string)$actor->id,true,true);
+        DraftWriter::create($dir,$third,['values'=>['title'=>'Should remain unchanged',$edgeBody=>'Wrong block']]+$matrixPlan,(string)$actor->id,true,true);
         throw new LogicException('Delivery accepted a disabled Matrix block.');
     } catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'removed, disabled or changed')) { throw $e; } }
     if (Entry::find()->id($matrixId)->one()->title !== 'Materiaaltest bijgewerkt' || Entry::find()->id($blocks[0]->id)->one()->title !== 'Controleer het licht') {
