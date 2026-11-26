@@ -31,12 +31,12 @@ final class LayoutRules
             return ['unmapped'=>'Keep selected relationships'] + ($optional ? ['omit'=>'Omit these relationships from new pages'] : []);
         }
         if (str_starts_with($handle,'label:')) {
-            return ['unmapped'=>'Keep existing label','omit'=>'Use Craft’s default link text on new entries',
+            return ['unmapped'=>'Keep existing label','omit'=>'Use Craftâ€™s default link text on new entries',
                 'button_text'=>'Button text','custom'=>'Custom purpose'];
         }
         if (in_array($valueType,['url','email'],true)) {
             return ['unmapped'=>'Keep existing content'] + ($optional ? ['omit'=>'Omit this field from new pages'] : [])
-                + ($valueType === 'email' ? ['email'=>'Email address'] : ['link_url'=>'Link URL']) + ['custom'=>'Custom purpose'];
+                + ($valueType === 'email' ? ['email'=>'Email address'] : ['link_url'=>'Link URL','image_url'=>'Image URL']) + ['custom'=>'Custom purpose'];
         }
         $roles = ['unmapped' => 'Keep existing content', 'h1' => 'Title', 'title' => 'SEO title (NOVA title)',
             'meta_description' => 'Meta description', 'intro' => 'Introduction', 'content' => 'Rich text',
@@ -86,7 +86,7 @@ final class LayoutRules
             $targets[$id] = $handle;
             $destinations[] = ['id'=>$id, 'label'=>mb_substr($labels[$handle] ?? $handle,0,200), 'purpose'=>$rule['label'] ?? $roles[$purpose],
                 'value_type'=>$valueTypes[$handle] ?? 'text', 'required'=>(!$available[$handle] || ($rule['required'] ?? false)), 'instructions'=>$rule['instructions']];
-            if (in_array($purpose, ['title','h1','meta_description','content','top_content','bottom_content','image_alt'], true)) {
+            if (in_array($purpose, ['title','h1','meta_description','content','top_content','bottom_content','image_alt','image_url'], true)) {
                 $hints[] = ['field_id'=>$id, 'source_fields'=>[$purpose]];
             }
         }

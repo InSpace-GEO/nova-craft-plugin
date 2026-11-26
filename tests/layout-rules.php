@@ -11,6 +11,15 @@ function check(bool $condition, string $message): void {
     if (!$condition) { throw new RuntimeException($message); }
 }
 try {
+    $imageField = 'hero_image_url';
+    $imageScope = ['en','image-example'];
+    $imageRule = LayoutRules::handle($dir, $imageScope, $imageField, ['purpose'=>'image_url'] + $save, [$imageField=>true], [$imageField=>'url']);
+    check(isset($imageRule['purposes'][$imageField]['link_url'], $imageRule['purposes'][$imageField]['image_url']), 'URL fields must offer link and image purposes.');
+    $imageProjection = LayoutRules::handle($dir, $imageScope, $imageField, ['operation'=>'project','contentType'=>'service','name'=>'Image link'], [$imageField=>true], [$imageField=>'url']);
+    $imageTemplate = $imageProjection['template'];
+    $imageDestination = $imageTemplate['definition']['fields'][0];
+    check($imageDestination['value_type'] === 'url' && $imageDestination['purpose'] === 'Image URL' &&
+        $imageTemplate['mapping']['source_hints'] === [['field_id'=>$imageDestination['id'],'source_fields'=>['image_url']]], 'Image URL must use the primary image source.');
     $initial = LayoutRules::handle($dir, $scope, 'heading', $save);
     check($initial['revision'] === 1, 'First save must create revision one.');
     check(LayoutRules::handle($dir, $scope, 'heading', $read) === $initial, 'Reload must preserve the saved rule.');
