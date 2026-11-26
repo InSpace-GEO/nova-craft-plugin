@@ -139,10 +139,14 @@ final class DraftController extends Controller
                 foreach (\InSpace\NovaCraft\RichText::fields($field->handle,$html) as $target=>$item) {
                     if (isset($item['labelField'])) { $richLinkLabels[$target] = $item['labelField']; }
                     $available[$target] = true;
-                    $valueTypes[$target] = $matrixTypes[$target] = $item['tag'] === 'href' ? 'url' : 'text';
-                    $rich[$target] = $item['tag'] === 'alt' ? ['alt'=>$item['text'],'src'=>$item['src']] : $item['text'];
-                    $labels[$target] = $field->name.' · '.(match ($item['tag']) { 'href'=>'Link URL','alt'=>'Image description',default=>strtoupper($item['tag']) }).' '.$item['number'];
-                    $richLabels[$target] = $labels[$target].' · '.mb_strimwidth($item['text'],0,64,'…');
+                    $valueTypes[$target] = $matrixTypes[$target] = in_array($item['tag'],['href','src'],true) ? 'url' : 'text';
+                    $rich[$target] = match ($item['tag']) {
+                        'alt' => ['alt'=>$item['text'],'src'=>$item['previewSrc']],
+                        'src' => ['alt'=>$item['alt'],'src'=>$item['previewSrc']],
+                        default => $item['text'],
+                    };
+                    $labels[$target] = $field->name.' · '.(match ($item['tag']) { 'href'=>'Link URL','src'=>'Image URL','alt'=>'Image description',default=>strtoupper($item['tag']) }).' '.$item['number'];
+                    $richLabels[$target] = $labels[$target].' · '.mb_strimwidth($item['tag'] === 'src' ? $item['previewSrc'] : $item['text'],0,64,'…');
                 }
             }
             if (!isset($available[$handle]) && ($input['operation'] ?? '') === 'read') { $handle = array_key_first($available); }
@@ -155,6 +159,10 @@ final class DraftController extends Controller
             if ($sync) {
                 $projection = $layout;
                 foreach ($projection['targets'] as $target) {
+                    if (preg_match('/^rich:([^:]+):alt:([0-9]+)$/D',$target,$match)
+                        && in_array("rich:$match[1]:src:$match[2]",$projection['omissions'],true)) {
+                        throw new \InvalidArgumentException('Keep the formatted image to map its description.');
+                    }
                     if (isset($richLinkLabels[$target]) && in_array($richLinkLabels[$target],$projection['omissions'],true)) {
                         throw new \InvalidArgumentException('Keep the formatted link text to map its destination, or omit the whole link.');
                     }

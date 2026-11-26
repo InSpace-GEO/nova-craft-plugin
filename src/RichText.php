@@ -25,8 +25,15 @@ final class RichText
                 $number = $counts['alt'] = ($counts['alt'] ?? 0)+1;
                 $attributes = self::attributes($token,$start,4);
                 if ($attributes !== null && isset($attributes['src']) && $attributes['src']['text'] !== '') {
+                    $src = $attributes['src']['text'];
+                    $preview = preg_match('~^\{asset:[0-9]+:url\|\|([^{}]+)\}$~D',$src,$reference) ? $reference[1] : $src;
+                    if (!in_array('picture',$stack,true) && !isset($attributes['alternate'])
+                        && !preg_match('~[{}]|^(?!https?:)[a-z][a-z0-9+.\-]*:~i',$preview)) {
+                        $fields["rich:$parent:src:$number"] = ['tag'=>'src','number'=>$number,'previewSrc'=>$preview,'alt'=>$attributes['alt']['text'] ?? '',
+                            'start'=>$start,'end'=>$start+strlen($token)]+$attributes['src'];
+                    }
                     $alt = $attributes['alt'] ?? ['text'=>'','offset'=>$start+4,'length'=>0,'insert'=>true];
-                    $fields["rich:$parent:alt:$number"] = ['tag'=>'alt','number'=>$number,'src'=>$attributes['src']['text']]+$alt;
+                    $fields["rich:$parent:alt:$number"] = ['tag'=>'alt','number'=>$number,'src'=>$src,'previewSrc'=>$preview]+$alt;
                 }
                 continue;
             }
@@ -64,6 +71,10 @@ final class RichText
         while (preg_match($attribute,$tag,$match,PREG_OFFSET_CAPTURE | PREG_UNMATCHED_AS_NULL,$cursor)) {
             $cursor += strlen($match[0][0]);
             $name = strtolower($match[1][0]);
+            if (in_array($name,['srcset','data-src','data-srcset','data-lazy-src','data-lazy-srcset','data-asset-id'],true)) {
+                $attributes['alternate'] = true;
+                continue;
+            }
             if (!in_array($name,['src','alt','href'],true)) { continue; }
             if (isset($attributes[$name])) { return null; }
             [$raw,$offset] = $match[2][1] >= 0 ? $match[2] : $match[3];
@@ -93,7 +104,21 @@ final class RichText
         foreach ($changes as $key=>$text) {
             if ($text === null) { continue; }
             $source = $original[$key];
-            $last[$key] = ['text'=>$text,'source'=>$source['text'],'src'=>$source['src'] ?? null,'unique'=>($counts[$source['tag']."\0".($source['src'] ?? '')."\0".$text] ?? 0) === 1];
+            $src = $source['src'] ?? null;
+            if ($source['tag'] === 'alt') {
+                $imageKey = "rich:$parent:src:".$source['number'];
+                $src = $changes[$imageKey] ?? $last[$imageKey]['text'] ?? $src;
+            }
+            $last[$key] = ['text'=>$text,'source'=>$source['text'],'src'=>$source['src'] ?? null,'currentSrc'=>$src,
+                'unique'=>($counts[$source['tag']."\0".($src ?? '')."\0".$text] ?? 0) === 1];
+        }
+        foreach ($changes as $key=>$value) {
+            if ($value === null || $original[$key]['tag'] !== 'src') { continue; }
+            $altKey = "rich:$parent:alt:".$original[$key]['number'];
+            if (isset($last[$altKey]) && !array_key_exists($altKey,$changes)) {
+                $last[$altKey]['currentSrc'] = $value;
+                $last[$altKey]['unique'] = $last[$altKey]['unique'] && ($counts['alt'."\0".$value."\0".$last[$altKey]['text']] ?? 0) === 1;
+            }
         }
         return $last;
     }
@@ -112,11 +137,16 @@ final class RichText
                     throw new RuntimeException('The formatted element has no unique retained mapping. Review the destination.');
                 }
                 $expected = $saved['text'];
-                $matches = array_filter($fields,static fn ($item)=>$item['tag'] === $field['tag'] && ($item['src'] ?? null) === ($field['src'] ?? null) && $item['text'] === $expected);
+                $matches = array_filter($fields,static fn ($item)=>$item['tag'] === $field['tag'] && ($item['src'] ?? null) === ($saved['currentSrc'] ?? $field['src'] ?? null) && $item['text'] === $expected);
                 if (count($matches) !== 1) { throw new RuntimeException('The formatted text changed or is ambiguous. Review its mapping.'); }
                 $field = reset($matches);
             }
             if ($field['tag'] === 'alt') {
+                $imageKey = "rich:$parent:src:".$original[$key]['number'];
+                if (array_key_exists($imageKey,$changes) && $changes[$imageKey] === null && $last === null) {
+                    if ($value !== null) { throw new RuntimeException('Keep the image to map its description.'); }
+                    continue;
+                }
                 if ($value !== null && (!is_string($value) || str_contains($value,'{'))) { throw new RuntimeException('Supply plain text for the image description.'); }
                 $text = htmlspecialchars($value ?? '',ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
                 $edits[$field['offset']] = [$field['length'],empty($field['insert']) ? $text : ' alt="'.$text.'"'];
@@ -125,9 +155,9 @@ final class RichText
             if ($value !== null && (!is_string($value) || trim($value) === '' || str_contains($value,'{'))) {
                 throw new RuntimeException('A formatted element needs nonempty text without Craft reference tags.');
             }
-            $url = $field['tag'] === 'href';
+            $url = in_array($field['tag'],['href','src'],true);
             if ($url && $value !== null && !NativeField::validUrl($value)) {
-                throw new RuntimeException('Supply an HTTP or HTTPS URL for the formatted link.');
+                throw new RuntimeException('Supply an HTTP or HTTPS URL for the formatted element.');
             }
             $offset = $value === null ? $field['start'] : $field['offset'];
             if (isset($edits[$offset])) { throw new RuntimeException('Two mappings point to the same formatted element.'); }

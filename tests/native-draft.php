@@ -165,6 +165,53 @@ try {
             }
         } finally { Craft::$app->getElements()->deleteElement($picture); }
     }
+    $src = 'rich:projectDetails:src:1';
+    foreach (['<img src="a.png" srcset="b.png 2x" alt="A">','<picture><source srcset="b.png"><img src="a.png" alt="A"></picture>',
+        '<img src="{asset:123:url}" alt="A">','<img src="a.png" data-src="b.png" alt="A">'] as $responsive) {
+        $available = \InSpace\NovaCraft\RichText::fields('projectDetails',$responsive);
+        if (!isset($available[$alt]) || isset($available[$src])) { throw new RuntimeException('A responsive or managed image offered a partial URL edit.'); }
+    }
+    $picturePlan['values'] = [$src=>'https://example.test/diagram.png',$alt=>'Nieuwe tekening'];
+    $picturePlan['omit_on_create'] = [];
+    $picturePlan['url_fields'] = [$src];
+    $richDelivery['url'] .= '-url';
+    $pictureId = DraftWriter::create($dir,$richDelivery,$picturePlan,(string)$actor->id);
+    $picture = Entry::find()->id($pictureId)->drafts()->status(null)->one();
+    try {
+        $expected = str_replace([\InSpace\NovaCraft\RichText::fields('projectDetails',$pictureHtml)[$src]['text'], 'Vooraanzicht van de zonwering'],['https://example.test/diagram.png','Nieuwe tekening'],$pictureHtml);
+        if ($picture->getFieldValue('projectDetails')->getRawContent() !== $expected) { throw new RuntimeException('Image replacement changed surrounding markup.'); }
+        unset($picturePlan['values'][$alt]);
+        $picturePlan['values'][$src] = 'https://example.test/revised.png';
+        $next['url'] = $richDelivery['url'];
+        DraftWriter::create($dir,$next,$picturePlan,(string)$actor->id);
+        $picturePlan['values'] = [$alt=>'Bijgewerkte toelichting'];
+        $third['url'] = $richDelivery['url'];
+        DraftWriter::create($dir,$third,$picturePlan,(string)$actor->id);
+        $updated = Entry::find()->id($pictureId)->drafts()->status(null)->one();
+        if ($updated->getFieldValue('projectDetails')->getRawContent() !== str_replace(['diagram.png','Nieuwe tekening'],['revised.png','Bijgewerkte toelichting'],$expected)) {
+            throw new RuntimeException('Image and alt mappings lost their identity after a URL-only update.');
+        }
+    } finally { Craft::$app->getElements()->deleteElement($picture); }
+    $picturePlan['values'] = [];
+    $picturePlan['omit_on_create'] = [$src,$alt];
+    $richDelivery['url'] .= '-omit';
+    $pictureId = DraftWriter::create($dir,$richDelivery,$picturePlan,(string)$actor->id);
+    $picture = Entry::find()->id($pictureId)->drafts()->status(null)->one();
+    try {
+        $stored = $picture->getFieldValue('projectDetails')->getRawContent();
+        if (str_contains($stored,'<img') || !str_contains($stored,'De cassette boven de pui')) { throw new RuntimeException('Image omission changed the wrong element.'); }
+    } finally { Craft::$app->getElements()->deleteElement($picture); }
+    $picturePlan['values'] = [$src=>'http://localhost:18751/nova-demo-assets/screen-profiel.png'];
+    $picturePlan['omit_on_create'] = [];
+    $richDelivery['url'] .= '-local';
+    $pictureId = DraftWriter::create($dir,$richDelivery,$picturePlan,(string)$actor->id);
+    $picture = Entry::find()->id($pictureId)->drafts()->status(null)->one();
+    try {
+        if (!str_contains((string)$picture->getFieldValue('projectDetails'),'/nova-demo-assets/screen-profiel.png')) {
+            throw new RuntimeException('Mapped local asset URL is missing.');
+        }
+    } finally { Craft::$app->getElements()->deleteElement($picture); }
+    echo "Formatted image URL, omission, alternate sources and independent versioned alt updates passed.\n";
     echo "CKEditor image description, decorative omission and editor caption preservation passed.\n";
     $project->setFieldValue('projectDetails','<craft-entry data-entry-id="123">&nbsp;</craft-entry>');
     if (DraftWriter::captureExample($project) !== null) { throw new RuntimeException('Embedded entry ownership was discarded.'); }

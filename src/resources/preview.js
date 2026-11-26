@@ -759,17 +759,17 @@ function setup(form) {
     for (const [handle, value] of Object.entries(values)) {
       if (handle.startsWith('rich:')) {
         const [,parent,kind] = handle.split(':');
-        if (kind === 'alt') {
-          if (!richIndex.has(kind)) {
+        if (kind === 'alt' || kind === 'src') {
+          if (!richIndex.has('img')) {
             const index = new Map();
             for (const node of region.querySelectorAll('img')) {
               if (!node.getClientRects().length || node.closest('nav,footer,[hidden],[aria-hidden="true"]')) continue;
               if (!index.has(node.alt)) index.set(node.alt,[]);
               index.get(node.alt).push(node);
             }
-            richIndex.set(kind,index);
+            richIndex.set('img',index);
           }
-          const matches = (richIndex.get(kind).get(value.alt) || []).filter(node=>{
+          const matches = (richIndex.get('img').get(value.alt) || []).filter(node=>{
             const marker = node.closest('[data-nova-field]');
             return !marker || marker.dataset.novaField === parent;
           });
@@ -934,12 +934,11 @@ function setup(form) {
         const marker = event.target.closest('[data-nova-field]');
         const inventory = [...targets(region)];
         const rich = inventory.filter(([handle,nodes])=>handle.startsWith('rich:') && (nodes.includes(event.target) || (handle.includes(':href:') && nodes.includes(event.target.closest('a')))));
-        if (rich.length === 2) {
-          const destination = rich.find(([handle])=>handle.includes(':href:'));
-          if (destination) {
-            const chosen = field.value === destination[0] ? rich.find(item=>item !== destination) : destination;
-            rich.splice(0,2,chosen);
-          }
+        if (rich.length > 1 && rich.some(([handle])=>/^rich:[^:]+:(href|src):/.test(handle))) {
+          const index = rich.findIndex(([handle])=>handle === field.value);
+          const initial = rich.find(([handle])=>/^rich:[^:]+:alt:/.test(handle));
+          const chosen = index < 0 && initial ? initial : rich[(index+1) % rich.length];
+          rich.splice(0,rich.length,chosen);
         }
         const candidates = rich.length ? rich : inventory.filter(([handle,nodes]) =>
           nodes.some(node => marker ? node === marker : node.contains(event.target)));

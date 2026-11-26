@@ -27,6 +27,9 @@ final class LayoutRules
 
     private static function textPurposes(string $handle, string $type, bool $optional = true, string $valueType = 'text'): array
     {
+        if ($valueType === 'url' && preg_match('/^rich:[^:]+:src:[0-9]+$/D',$handle)) {
+            return ['unmapped'=>'Keep existing image','omit'=>'Remove the image from new entries','image_url'=>'Image URL','custom'=>'Custom purpose'];
+        }
         if ($valueType === 'url' && str_starts_with($handle,'rich:')) {
             return ['unmapped'=>'Keep existing destination','omit'=>'Remove the destination from new entries','link_url'=>'Link URL','custom'=>'Custom purpose'];
         }
