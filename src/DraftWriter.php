@@ -78,6 +78,10 @@ final class DraftWriter
                         'enabled'=>$block->enabled,'collapsed'=>$block->collapsed,'fields'=>$children];
                 }
                 $value = $blocks;
+            } elseif ($field::class === \craft\ckeditor\Field::class) {
+                $value = $entry->getFieldValue($field->handle)?->getRawContent();
+                // Embedded entries need Craft's native ownership and duplication handling.
+                if ($value && preg_match('/<craft-entry\b/i',$value)) { return null; }
             } elseif (NativeField::isRelation($field)) {
                 $value = array_map('intval',$field->serializeValue($entry->getFieldValue($field->handle),$entry));
             } else {
@@ -213,6 +217,11 @@ final class DraftWriter
                 continue;
             }
             $type = NativeField::valueType($field);
+            if ($type === 'rich_text' && $value === null && !$field->layoutElement->required) {
+                $attributes['fieldValues'][$handle] = null;
+                if (isset($plan['example']['fields'][$handle])) { $plan['example']['fields'][$handle]['value'] = null; }
+                continue;
+            }
             $expected = in_array($handle,$plan['url_fields'] ?? [],true) ? 'url' : 'text';
             if (in_array($handle,$plan['email_fields'] ?? [],true)) { $expected = 'email'; }
             if (!$type || ($value !== null && $type !== $expected) || ($value === null && $field->layoutElement?->required)) {
@@ -333,14 +342,14 @@ final class DraftWriter
                     }
                 }
                 $structured = $matrixFields + array_filter($plan['example']['fields'] ?? [],static fn ($field)=>
-                    in_array($field['type'],NativeField::RELATION_TYPES,true));
+                    in_array($field['type'],[...NativeField::RELATION_TYPES,\craft\ckeditor\Field::class],true));
                 if ($structured) {
                     $saved = Entry::find()->id($draft->id)->siteId($draft->siteId)->drafts(null)->status(null)->one();
                     $stored = $saved ? self::captureFields($saved) : null;
                     foreach ($structured as $handle=>$field) {
                         if (json_encode(TemplateSync::canonical($stored[$handle] ?? null),JSON_THROW_ON_ERROR)
                             !== json_encode(TemplateSync::canonical($field),JSON_THROW_ON_ERROR)) {
-                            throw new RuntimeException('Craft did not retain the synchronized Matrix content or relationships.');
+                            throw new RuntimeException('Craft did not retain the synchronized field content.');
                         }
                     }
                 }
@@ -494,6 +503,8 @@ final class DraftWriter
             $entry = MatrixTargets::block($entry,$handle,$plan);
             $handle = substr($handle,strrpos($handle,':')+1);
         }
-        return $handle === 'title' ? $entry->title : $entry->getFieldValue($handle);
+        if ($handle === 'title') { return $entry->title; }
+        $value = $entry->getFieldValue($handle);
+        return $value instanceof \craft\ckeditor\data\FieldData ? $value->getRawContent() : $value;
     }
 }

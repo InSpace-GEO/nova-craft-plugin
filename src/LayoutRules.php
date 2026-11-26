@@ -27,6 +27,9 @@ final class LayoutRules
 
     private static function textPurposes(string $handle, string $type, bool $optional = true, string $valueType = 'text'): array
     {
+        if ($valueType === 'rich_text') {
+            return ['unmapped'=>'Keep formatted content'] + ($optional ? ['omit'=>'Omit formatted content from new entries'] : []);
+        }
         if ($valueType === 'assets') {
             return ['unmapped'=>'Keep selected assets'] + ($optional ? ['omit'=>'Omit these assets from new pages'] : []);
         }

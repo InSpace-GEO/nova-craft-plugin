@@ -38,6 +38,28 @@ try {
     $delivery['language'] = explode('-',str_replace('_','-',$site->language))[0];
     try { DraftWriter::create($dir,['language'=>$delivery['language'].'-ZZ']+$delivery,$plan,(string)$actor->id); throw new LogicException('Accepted a different explicit region.'); }
     catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'delivery language')) { throw $e; } }
+    $project = Entry::find()->section('atelierprojecten')->slug('keuken-aan-de-tuin')->one();
+    $design = DraftWriter::captureExample($project);
+    $html = $design['fields']['projectDetails']['value'] ?? '';
+    if (!str_contains($html,'<strong>eikenhout</strong>') || !str_contains($html,'<a href=')) {
+        throw new RuntimeException('Install the formatted project fixture.');
+    }
+    $richPlan = ['scope'=>[$site->id,$project->sectionId,$project->typeId,0],'example'=>$design,
+        'values'=>['title'=>'Atelierontwerp'],'omit_on_create'=>[]];
+    foreach ([false,true] as $omitRich) {
+        $richPlan['omit_on_create'] = $omitRich ? ['projectDetails'] : [];
+        $richUrl = 'http://localhost:18751/atelierprojecten/'.$slug.($omitRich ? '-omit' : '-keep');
+        $richId = DraftWriter::create($dir,['url'=>$richUrl]+$delivery,$richPlan,(string)$actor->id);
+        $richDraft = Entry::find()->id($richId)->drafts()->status(null)->one();
+        try {
+            if ((string)DraftWriter::fieldValue($richDraft,'projectDetails',$richPlan) !== ($omitRich ? '' : $html)) {
+                throw new RuntimeException('CKEditor formatting or omission changed.');
+            }
+        } finally { Craft::$app->getElements()->deleteElement($richDraft); }
+    }
+    $project->setFieldValue('projectDetails','<craft-entry data-entry-id="123">&nbsp;</craft-entry>');
+    if (DraftWriter::captureExample($project) !== null) { throw new RuntimeException('Embedded entry ownership was discarded.'); }
+    echo "Captured CKEditor design, formatted link and heading, optional omission and embedded-entry fallback passed.\n";
     $material = Entry::find()->section('materiaalnotities')->slug('geolied-eiken')->one();
     $capture = $material ? DraftWriter::captureExample($material) : null;
     if (count($capture['fields']['materiaalstappen']['value'] ?? []) !== 2) { throw new RuntimeException('Install the local Matrix fixture.'); }

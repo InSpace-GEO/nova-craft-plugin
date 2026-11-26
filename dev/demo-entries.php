@@ -82,6 +82,10 @@ foreach ($fixtures as $fixture) {
             if (!$entries->saveEntryType($blockType)) { throw new RuntimeException(json_encode($blockType->getErrors())); }
         }
     }
+    if ($fixture['slug'] === 'atelierprojecten' && Craft::$app->getPlugins()->isPluginEnabled('ckeditor')) {
+        $specs['projectDetails'] = [\craft\ckeditor\Field::class,['name'=>'Projectdetails'],
+            '<h2>Materialen en licht</h2><p>Combineer <strong>eikenhout</strong> met een lichte afwerking.</p><p><a href="/atelierprojecten/leeshoek">Bekijk de leeshoek</a></p>'];
+    }
     $newSpecs = array_filter($specs,fn ($handle)=>!$type->id || !$type->getFieldLayout()->getFieldByHandle($handle),ARRAY_FILTER_USE_KEY);
     $exampleLink = ['type'=>'url','value'=>'http://localhost:18751/zonadvies/rolluiken','label'=>'Bekijk het advies',
         'target'=>'_blank','rel'=>'noopener','urlSuffix'=>'#advies'];

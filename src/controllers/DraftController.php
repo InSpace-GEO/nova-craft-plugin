@@ -185,6 +185,7 @@ final class DraftController extends Controller
                     }
                     continue;
                 }
+                if (($valueTypes[$handle] ?? '') === 'rich_text') { continue; }
                 if ($value instanceof \craft\fields\data\LinkData) { $value = $value->getUrl(); }
                 if (is_string($value) && $value !== '') { $samples[$handle] = $value; }
             }
