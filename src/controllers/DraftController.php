@@ -92,7 +92,7 @@ final class DraftController extends Controller
             $samples = [];
             foreach (array_keys($available) as $handle) {
                 $value = $handle === 'title' ? $entry->title : $entry->getFieldValue($handle);
-                if (($valueTypes[$handle] ?? null) === 'url') { $value = $value?->getUrl(); }
+                if ($value instanceof \craft\fields\data\LinkData) { $value = $value->getUrl(); }
                 if (is_string($value) && $value !== '') { $samples[$handle] = $value; }
             }
             return $this->asJson($layout + ['previewValues'=>$samples]);

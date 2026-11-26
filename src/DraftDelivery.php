@@ -54,13 +54,7 @@ final class DraftDelivery
             if (!$draft || ($intent === 'publish' ? !$live : !$draft->getIsUnpublishedDraft()) || $url !== rtrim($snapshot['url'],'/')) {
                 throw new RuntimeException('Cannot verify the saved draft URL and status.');
             }
-            foreach ($plan['values'] as $handle=>$value) {
-                $saved = $handle === 'title' ? $draft->title : $draft->getFieldValue($handle);
-                if (in_array($handle,$plan['url_fields'] ?? [],true)) {
-                    $saved = $saved instanceof \craft\fields\data\LinkData && $saved->getType() === 'url' ? $saved->getValue() : null;
-                }
-                if ($saved !== $value) { throw new RuntimeException('Cannot verify the saved mapped fields.'); }
-            }
+            if (DraftWriter::mappedValues($draft,$plan) !== $plan['values']) { throw new RuntimeException('Cannot verify the saved mapped fields.'); }
             foreach ($updated ? [] : $plan['omit_on_create'] as $handle) {
                 if (!in_array($draft->getFieldValue($handle),[null,''],true)) { throw new RuntimeException('Cannot verify the saved omissions.'); }
             }

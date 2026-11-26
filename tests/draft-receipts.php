@@ -39,10 +39,12 @@ try {
     $field = ['id'=>'heading','label'=>'Heading','required'=>true,'value_type'=>'text','constraints'=>[]];
     $link = ['id'=>'link','label'=>'Advieslink','value_type'=>'url'] + $field;
     $email = ['id'=>'email','label'=>'Contact','value_type'=>'email'] + $field;
-    $delivery['configuration'] = ['id'=>$template,'revision'=>1,'page_type'=>'service','name'=>'Region','groups'=>[],'fields'=>[$field,$link,$email]];
-    $delivery['content'] = ['heading'=>'Lokale inspectie','link'=>'https://example.org/advies','email'=>'inspectie@example.test'];
-    $authority = ['scope'=>$plan['scope'],'template'=>['page_type'=>'service','name'=>'Region','definition'=>['fields'=>[$field,$link,$email]]],
-        'targets'=>['heading'=>'bodyHeading','link'=>'adviceLink','email'=>'adviceEmail'],'omissions'=>['editorNote'],
+    $contact = ['id'=>'appointment','label'=>'Afspraak'] + $email;
+    $fields = [$field,$link,$email,$contact];
+    $delivery['configuration'] = ['id'=>$template,'revision'=>1,'page_type'=>'service','name'=>'Region','groups'=>[],'fields'=>$fields];
+    $delivery['content'] = ['heading'=>'Lokale inspectie','link'=>'https://example.org/advies','email'=>'inspectie@example.test','appointment'=>'eerste@example.test'];
+    $authority = ['scope'=>$plan['scope'],'template'=>['page_type'=>'service','name'=>'Region','definition'=>['fields'=>$fields]],
+        'targets'=>['heading'=>'bodyHeading','link'=>'adviceLink','email'=>'adviceEmail','appointment'=>'measureContact'],'omissions'=>['editorNote'],
         'example'=>\InSpace\NovaCraft\DraftWriter::captureExample($example)];
     $folder = $dir.'/templates/'.hash('sha256',json_encode([$origin,$site],JSON_THROW_ON_ERROR));
     mkdir($folder,0700,true);
@@ -135,16 +137,18 @@ try {
     $history = json_decode(file_get_contents($dir.'/history'),true,flags:JSON_THROW_ON_ERROR);
     $publication = end($history)['publication'];
     if (!$live || !$live->getIsCanonical() || $live->getStatus() !== Entry::STATUS_LIVE || !str_contains($guest,'Lokale inspectie')
+        || !str_contains($guest,'href="mailto:eerste@example.test?subject=Inmeten"')
         || $publication['cms_status'] !== 'live' || $publication['url_status'] !== 'final' || $publication['url'] !== $publish['url'] || $publicRun() !== $publicId) {
         throw new RuntimeException('Public Craft entry, guest URL, receipt or replay mismatch.');
     }
     echo "Public entry, mapped guest page, final receipt and replay passed.\n";
     $live->setFieldValue('editorNote','Handmatig behouden');
     $live->setFieldValue('adviceLink',array_replace($live->adviceLink->serialize(),['urlSuffix'=>'#redactie']));
+    $live->setFieldValue('measureContact',array_replace($live->measureContact->serialize(),['value'=>'mailto:eerste@example.test?subject=Bezoek','label'=>'Plan uw bezoek']));
     if (!Craft::$app->getElements()->saveElement($live)) { throw new RuntimeException('Cannot prepare editorial changes.'); }
     $secondVersion = ['id'=>'00000000-0000-4000-8000-000000000089','version_number'=>2,'content_item_version_id'=>'102',
         'source_sha256'=>str_repeat('c',64),'publication_status'=>'draft',
-        'content'=>['heading'=>'Vervolgadvies','link'=>'https://example.org/vervolg','email'=>'vervolg@example.test']]+$publish;
+        'content'=>['heading'=>'Vervolgadvies','link'=>'https://example.org/vervolg','email'=>'vervolg@example.test','appointment'=>'planning+meet%balie@example.test']]+$publish;
     $apply = static function (array $version) use ($dir,$key,$origin,$site,$actor,$attempt) {
         $bytes = json_encode($version,JSON_THROW_ON_ERROR);
         return \InSpace\NovaCraft\Connection::deliverDraft($dir,$key,$origin,$site,$bytes,(string)$actor->id,$attempt,'"'.hash('sha256',$bytes).'"',true);
@@ -158,6 +162,7 @@ try {
     $events = json_decode(file_get_contents($dir.'/history'),true,flags:JSON_THROW_ON_ERROR);
     if (end($events)['publication']['cms_status'] !== 'live' || !str_contains($guest,'Vervolgadvies') || $current->editorNote !== 'Handmatig behouden'
         || !str_contains($guest,'href="mailto:vervolg@example.test"') || $current->adviceEmail !== 'vervolg@example.test'
+        || $current->measureContact->getUrl() !== 'mailto:planning+meet%25balie@example.test?subject=Bezoek' || !str_contains($guest,'Plan uw bezoek')
         || $current->adviceLink->getUrl() !== 'https://example.org/vervolg#redactie') { throw new RuntimeException('Update lost mapped or editorial content.'); }
     foreach ([['version_number'=>1],['version_number'=>3,'domain_id'=>'999']] as $invalid) {
         try {

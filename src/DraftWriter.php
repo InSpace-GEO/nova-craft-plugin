@@ -117,11 +117,12 @@ final class DraftWriter
             }
             if ($value !== null && $type === 'email') {
                 if (!NativeField::validEmail($value)) { throw new RuntimeException('Invalid address for the native Email field.'); }
-                $plan['values'][$handle] = $value = StringHelper::idnToUtf8Email($value);
+                if (!$field instanceof \craft\fields\Link) { $plan['values'][$handle] = $value = StringHelper::idnToUtf8Email($value); }
             } elseif ($value !== null && $type === 'url') {
                 if (!NativeField::validUrl($value) || strlen($value) > $field->maxLength) { throw new RuntimeException('Invalid URL for the native Link field.'); }
-                $original = $example->getFieldValue($handle);
-                $value = ['type'=>'url','value'=>$value] + ($original?->serialize() ?? []);
+            }
+            if ($value !== null && $field instanceof \craft\fields\Link) {
+                $value = self::linkAttributes($example,$handle,$type,$value);
             }
             $attributes['fieldValues'][$handle] = $value;
         }
@@ -239,9 +240,9 @@ final class DraftWriter
             }
             foreach ($values as $handle=>$value) {
                 if ($handle === 'title') { $entry->title = $value; continue; }
-                if (in_array($handle,$plan['url_fields'] ?? [],true)) {
-                    $link = $entry->getFieldValue($handle);
-                    $value = ['type'=>'url','value'=>$value] + ($link?->serialize() ?? []);
+                if ($entry->getFieldLayout()->getFieldByHandle($handle) instanceof \craft\fields\Link) {
+                    $type = in_array($handle,$plan['email_fields'] ?? [],true) ? 'email' : 'url';
+                    $value = self::linkAttributes($entry,$handle,$type,$value);
                 }
                 $entry->setFieldValue($handle,$value);
             }
@@ -276,13 +277,34 @@ final class DraftWriter
         return $saved;
     }
 
-    private static function mappedValues(Entry $entry,array $plan): array
+    private static function linkAttributes(Entry $entry,string $handle,string $type,string $value): array
+    {
+        $settings = $entry->getFieldValue($handle)?->serialize() ?? [];
+        if ($type === 'email') {
+            $raw = $settings['value'] ?? '';
+            $recipient = strtr($value,['%'=>'%25','?'=>'%3F','#'=>'%23','"'=>'%22',' '=>'%20']);
+            $value = 'mailto:'.$recipient.substr($raw,strcspn($raw,'?#'));
+            if (strlen($value) > $entry->getFieldLayout()->getFieldByHandle($handle)->maxLength) {
+                throw new RuntimeException('Email destination exceeds the Link field length.');
+            }
+        }
+        return ['type'=>$type,'value'=>$value] + $settings;
+    }
+
+    public static function mappedValues(Entry $entry,array $plan): array
     {
         $values = [];
         foreach ($plan['values'] as $handle=>$value) {
             $native = $handle === 'title' ? $entry->title : $entry->getFieldValue($handle);
             if (in_array($handle,$plan['url_fields'] ?? [],true)) {
-                $native = $native?->getType() === 'url' ? $native->getValue() : null;
+                $native = $native instanceof \craft\fields\data\LinkData && $native->getType() === 'url' ? $native->getValue() : null;
+            } elseif ($native instanceof \craft\fields\data\LinkData && in_array($handle,$plan['email_fields'] ?? [],true)) {
+                $href = $native->getValue();
+                $native = $native->getType() === 'email' && strncasecmp($href,'mailto:',7) === 0
+                    ? rawurldecode(substr($href,7,strcspn(substr($href,7),'?#'))) : null;
+            } elseif (in_array($handle,$plan['email_fields'] ?? [],true) && is_string($native)
+                && StringHelper::idnToUtf8Email($value) === $native) {
+                $native = $value;
             }
             $values[$handle] = $native;
         }

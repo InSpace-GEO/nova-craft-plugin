@@ -9,6 +9,7 @@ final class NativeField
     public static function valueType(?\craft\base\FieldInterface $field): ?string
     {
         if ($field instanceof Link && isset($field->getLinkTypes()['url'])) { return 'url'; }
+        if ($field instanceof Link && array_keys($field->getLinkTypes()) === ['email']) { return 'email'; }
         if ($field instanceof \craft\fields\Email) { return 'email'; }
         return $field instanceof PlainText ? 'text' : null;
     }

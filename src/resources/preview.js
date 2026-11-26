@@ -619,7 +619,7 @@ function setup(form) {
     for (const [handle, value] of Object.entries(values)) {
       if (/^(seo|meta)_?(title|description)$/i.test(handle)) continue;
       if (emailFields.has(handle)) {
-        const href = 'mailto:' + value;
+        const href = /^mailto:/i.test(value) ? new URL(value).href : 'mailto:' + value;
         urls.set(href,urls.has(href) ? null : handle);
       }
       if (linkFields.has(handle)) {
