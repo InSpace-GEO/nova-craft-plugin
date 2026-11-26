@@ -54,6 +54,16 @@ function setupConnection(shell) {
       }
       const log = panel.querySelector('[data-delivery-log]');
       const failed = panel.querySelector('[data-failed-deliveries]');
+      const discovery = panel.querySelector('[data-discovery-retry]');
+      const delay = result.discovery_retry;
+      discovery.hidden = !delay;
+      if (delay) {
+        const date = new Date(delay.due*1000);
+        const reason = delay.http_status ? ' (HTTP '+delay.http_status+')' : '';
+        const deadline = !Number.isFinite(date.getTime()) ? 'Waiting for posting-service.' :
+          date.getTime() <= Date.now() ? 'The pending notification is ready to retry.' : 'Earliest retry: '+date.toLocaleString()+'.';
+        discovery.textContent = 'Delivery discovery failed'+reason+'. '+deadline;
+      }
       const failedRows = failed.querySelector('tbody');
       failedRows.replaceChildren();
       for (const job of result.failed_deliveries || []) {

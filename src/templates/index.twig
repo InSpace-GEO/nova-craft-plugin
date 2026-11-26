@@ -26,6 +26,7 @@
     <p data-empty>No deliveries recorded.</p>
     <table><thead><tr><th>Created</th><th>Delivery ID</th><th>Content version</th></tr></thead><tbody></tbody></table>
     <h2>Delivery log</h2>
+    <p data-discovery-retry hidden></p>
     <section data-failed-deliveries hidden>
       <h3>Waiting to retry</h3>
       <table><thead><tr><th>Delivery ID</th><th>Last error</th><th>Next retry</th><th>Action</th></tr></thead><tbody></tbody></table>

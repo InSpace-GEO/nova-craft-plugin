@@ -81,6 +81,7 @@ try {
     $retry = fn ($now) => DeliveryWorker::run($directory,$origin,$site,$limited,$deliver,$now);
     checkReady($notify($body) === 202);
     ReadyWake::drain($path,fn () => $retry(2000));
+    checkReady(Connection::handle($directory,$key,[])['discovery_retry'] === ['due'=>2120,'http_status'=>429]);
     checkReady(!ReadyWake::due($path,2119) && ReadyWake::due($path,2120));
     checkReady($notify($body) === 202);
     checkReady(ReadyWake::due($path,2001));
@@ -88,6 +89,7 @@ try {
     checkReady($attempts === 1 && ReadyWake::pending($path));
     ReadyWake::drain($path,fn () => $retry(2120));
     checkReady($attempts === 2 && !ReadyWake::pending($path));
+    checkReady(Connection::handle($directory,$key,[])['discovery_retry'] === null && $attempts === 2);
     checkReady(!ReadyWake::due($path,2200));
     checkReady((new ServiceReadError(503,gmdate(DATE_RFC7231,2200)))->retryAt(2100) === 2200);
     checkReady((new ServiceReadError(429,str_repeat('9',32)))->retryAt(2100) === PHP_INT_MAX);
@@ -106,6 +108,7 @@ try {
         checkReady($notify($body) === 202);
         ReadyWake::drain($path,$checkAccess);
         checkReady(Connection::handle($directory,$key,[])['discovery_auth_status'] === $denied);
+        checkReady(Connection::handle($directory,$key,[])['discovery_retry'] === null);
         checkReady($notify($body) === 202);
         ReadyWake::drain($path,$checkAccess);
         checkReady($requests === 1 && ReadyWake::pending($path));

@@ -14,10 +14,16 @@ final class DeliveryWorker
 
     public static function authenticationStatus(string $directory,string $origin,string $site,string $generation): ?int
     {
+        return self::discoveryStatus($directory,$origin,$site,$generation)['discovery_auth_status'];
+    }
+
+    public static function discoveryStatus(string $directory,string $origin,string $site,string $generation): array
+    {
         $file = self::queueDirectory($directory,$origin,$site).'/queue.json';
-        if (!is_file($file)) { return null; }
-        $retry = json_decode(file_get_contents($file),true)['discovery_retry'] ?? [];
-        return ($retry['generation'] ?? null) === $generation ? ($retry['auth_status'] ?? null) : null;
+        $retry = is_file($file) ? (json_decode(file_get_contents($file),true)['discovery_retry'] ?? []) : [];
+        return ['discovery_auth_status'=>($retry['generation'] ?? null) === $generation ? ($retry['auth_status'] ?? null) : null,
+            'discovery_retry'=>isset($retry['due']) && !isset($retry['auth_status'])
+                ? ['due'=>$retry['due'],'http_status'=>$retry['http_status'] ?? null] : null];
     }
 
     public static function failedDeliveries(string $directory,string $origin,string $site): array
@@ -88,6 +94,7 @@ final class DeliveryWorker
                     $due = $now + min(300,15 * 2 ** ($failures-1));
                     if ($e instanceof ServiceReadError) { $due = max($due,$e->retryAt($now)); }
                     $state['discovery_retry'] = ['failures'=>$failures,'due'=>$due];
+                    if ($e instanceof ServiceReadError) { $state['discovery_retry']['http_status'] = $e->getCode(); }
                     if ($e instanceof ServiceReadError && in_array($e->getCode(),[401,403],true)) {
                         $state['discovery_retry'] += ['auth_status'=>$e->getCode(),'generation'=>$generation];
                         self::save($path,$state);

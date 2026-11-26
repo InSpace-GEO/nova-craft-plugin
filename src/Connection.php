@@ -222,10 +222,12 @@ final class Connection
                     }
                 } finally { if ($tmp && is_file($tmp)) { unlink($tmp); } }
             }
-            return ['base_url'=>$state['base_url'], 'site_id'=>$state['site_id'], 'has_token'=>$state['token'] !== '', 'posting_username'=>$state['posting_username'] ?? '',
+            require_once __DIR__.'/DeliveryWorker.php';
+            return DeliveryWorker::discoveryStatus($directory,$state['base_url'],$state['site_id'],$state['auth_generation'] ?? '')
+                + ['base_url'=>$state['base_url'], 'site_id'=>$state['site_id'], 'has_token'=>$state['token'] !== '', 'posting_username'=>$state['posting_username'] ?? '',
                 'layoutOwner'=>self::layoutOwner($state['base_url'],$state['site_id']),
                 'publication_mode'=>($state['allow_live_updates'] ?? false) ? 'delivery_updates' : (($state['allow_publish'] ?? false) ? 'delivery' : 'draft'),
-                'discovery_auth_status'=>self::authStatus($directory,$state),'resume_discovery'=>$resumeDiscovery,
+                'resume_discovery'=>$resumeDiscovery,
                 'can_retry_deliveries'=>!empty($state['token']) && !empty($state['posting_user_id']),
                 'failed_deliveries'=>in_array($op,['read','save','refresh','retryDelivery'],true)
                     ? DeliveryWorker::failedDeliveries($directory,$state['base_url'],$state['site_id']) : [],
