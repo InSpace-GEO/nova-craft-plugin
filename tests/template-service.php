@@ -23,5 +23,8 @@ if ($path === '/templates' && $method === 'POST' && !$state['template']) {
 } else { http_response_code(409); exit; }
 file_put_contents($file, json_encode($state));
 header('ETag: "'.$record['revision'].'"');
+if ($method === 'GET' && $path === '/template-defaults' && ($_SERVER['HTTP_X_NOVA_INCLUDE_TEMPLATE_ROUTES'] ?? '') !== '1') {
+    unset($record['routes']);
+}
 header('Content-Type: application/json');
 echo json_encode($record);

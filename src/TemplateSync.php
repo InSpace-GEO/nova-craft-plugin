@@ -27,6 +27,7 @@ final class TemplateSync
     {
         $url = $connection['base_url'].'/v1/sites/'.$connection['site_id'].$path;
         $headers = ['Authorization: Bearer '.$connection['token'], 'Accept: application/json'];
+        if ($path === '/template-defaults') { $headers[] = 'X-Nova-Include-Template-Routes: 1'; }
         if ($etag !== null) { $headers[] = 'If-Match: '.$etag; }
         $curl = curl_init($url);
         $response = '';
