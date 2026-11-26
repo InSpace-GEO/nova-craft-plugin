@@ -50,9 +50,10 @@ final class DraftWriter
         } finally { if ($tmp && is_file($tmp)) { unlink($tmp); } }
     }
 
-    /** Create an entry for one verified snapshot. Never adopt an existing URL. */
-    public static function create(string $directory, array $delivery, array $plan, string $actorId, bool $allowPublish = false): string
+    /** Resolve native ownership before creating or updating a delivery target. */
+    public static function create(string $directory, array $delivery, array $plan, string $actorId, bool $allowPublish = false, bool $allowLiveUpdates = false, ?bool &$updated = null): string
     {
+        $updated = false;
         foreach (['client_id','domain_id','url_id','content_item_id','content_item_version_id'] as $identity) {
             if (!DeliveryPage::decimalId($delivery[$identity] ?? null)) { throw new RuntimeException('Missing native delivery source identity.'); }
         }
@@ -117,11 +118,44 @@ final class DraftWriter
         try {
             $user->setIdentity($actor);
             $identity = [$delivery['site_id'],$delivery['url_id'],$delivery['id'],$delivery['content_item_version_id'],$delivery['source_sha256']];
+            $owner = [$plan['origin'] ?? null,$delivery['site_id'],$delivery['client_id'],$delivery['domain_id'],$delivery['url_id'],$delivery['content_item_id']];
             if (is_file($path)) {
                 $record = json_decode(file_get_contents($path),true,flags:JSON_THROW_ON_ERROR);
-                if ($record['identity'] !== $identity) { throw new RuntimeException('This URL already belongs to another delivery.'); }
+                if (isset($record['owner']) && $record['owner'] !== $owner) { throw new RuntimeException('This URL belongs to another source.'); }
                 $existing = Entry::find()->uid($record['uid'])->siteId($siteId)->drafts(null)->status(null)->one();
+                if ($record['identity'] !== $identity || isset($record['pending'])) {
+                    if (!$existing || empty($record['committed']) || ($record['owner'] ?? null) !== $owner ||
+                        $delivery['version_number'] <= $record['version'] || $record['identity'][3] === $identity[3] ||
+                        (isset($record['pending']) && $record['pending']['identity'] !== $identity)) {
+                        throw new RuntimeException('Another version owns this target or requires recovery.');
+                    }
+                    $live = $existing->getIsCanonical() && $existing->getStatus() === Entry::STATUS_LIVE;
+                    $state = $live ? 'publish' : 'draft';
+                    $publish = PublicationPolicy::resolve($delivery,$state,$state) === 'publish';
+                    if ($live && !$publish) { throw new RuntimeException('This delivery would withdraw a live entry.'); }
+                    if (($live || $publish) && !$allowLiveUpdates) { throw new RuntimeException('This connection does not allow live entry updates.'); }
+                    $route = Craft::$app->getElements()->getElementByUri($uri,$siteId,false);
+                    if (($route && $route->uid !== $existing->uid) || ($live && !$route)) {
+                        throw new RuntimeException('The native entry no longer owns this site URL.');
+                    }
+                    if ((!$live && !$existing->getIsUnpublishedDraft()) || $existing->uri !== $uri || $existing->typeId != $typeId
+                        || $existing->sectionId != $sectionId || !$existing->canSave($actor)
+                        || ($publish && !Craft::$app->getElements()->canSaveCanonical($existing,$actor))) {
+                        throw new RuntimeException('The native update target or posting permission changed.');
+                    }
+                    $existing = self::update($path,$record,$identity,$existing,$plan,$live,$publish);
+                    unset($record['pending']);
+                    $record['identity'] = $identity;
+                    $record['version'] = $delivery['version_number'];
+                    $record['published'] = $publish;
+                    self::store($path,$record);
+                    $updated = true;
+                    return (string)$existing->id;
+                }
                 if ($existing) {
+                    if (isset($record['version']) && $record['version'] !== $delivery['version_number']) { throw new RuntimeException('Delivery version changed.'); }
+                    $updated = isset($record['published']);
+                    $publish = $record['published'] ?? $publish;
                     $correctState = $publish ? $existing->getIsCanonical() && $existing->getStatus() === Entry::STATUS_LIVE : $existing->getIsUnpublishedDraft();
                     if (!$correctState || $existing->uri !== $uri || $existing->typeId != $typeId
                         || $existing->sectionId != $sectionId || !$existing->canSave($actor)) { throw new RuntimeException('The retained draft requires review.'); }
@@ -130,7 +164,7 @@ final class DraftWriter
                 }
                 if (!empty($record['committed'])) { throw new RuntimeException('The previously saved native draft was removed.'); }
             } else {
-                $record = ['uid'=>StringHelper::UUID(),'identity'=>$identity];
+                $record = ['uid'=>StringHelper::UUID(),'identity'=>$identity,'version'=>$delivery['version_number'],'owner'=>$owner];
             }
             $elements = Craft::$app->getElements();
             if ($elements->getElementByUri($uri,$siteId,false) || Entry::find()->siteId($siteId)->uri($uri)->status(null)->drafts(null)->exists()) {
@@ -174,5 +208,67 @@ final class DraftWriter
             self::store($path,$record + ['committed'=>true]);
             return (string)$draft->id;
         } finally { $user->setIdentity($previous); flock($lock,LOCK_UN); fclose($lock); }
+    }
+
+    private static function update(string $path,array &$record,array $identity,Entry $entry,array $plan,bool $live,bool $publish): Entry
+    {
+        $values = $plan['values'];
+        $current = self::mappedValues($entry,$plan);
+        $changed = $current !== $values || $live !== $publish;
+        if ($changed) {
+            $digest = hash('sha256',json_encode([$current,$live],JSON_THROW_ON_ERROR));
+            if (isset($record['pending']) && $record['pending']['before'] !== $digest) {
+                throw new RuntimeException('The mapped fields changed during update recovery.');
+            }
+            foreach ($values as $handle=>$value) {
+                if ($handle === 'title') { $entry->title = $value; continue; }
+                if (in_array($handle,$plan['url_fields'] ?? [],true)) {
+                    $link = $entry->getFieldValue($handle);
+                    $value = ['type'=>'url','value'=>$value] + ($link?->serialize() ?? []);
+                }
+                $entry->setFieldValue($handle,$value);
+            }
+            if ($publish) {
+                $entry->setScenario(Entry::SCENARIO_LIVE);
+                if (!$live) {
+                    $entry->enabled = true;
+                    $entry->setEnabledForSite(true);
+                    $entry->postDate = \craft\helpers\DateTimeHelper::now();
+                }
+            }
+            if (!$entry->validate()) { throw new RuntimeException('Craft validation failed for the updated entry.'); }
+            $record['pending'] = ['identity'=>$identity,'before'=>$digest];
+            self::store($path,$record);
+            return Craft::$app->getDb()->transaction(static function () use ($entry,$publish,$live,$plan) {
+                $uri = $entry->uri;
+                if (!Craft::$app->getElements()->saveElement($entry)) { throw new RuntimeException('Craft could not save the updated entry.'); }
+                if ($publish && !$live) { Craft::$app->getDrafts()->applyDraft($entry); }
+                return self::verifyUpdate($entry,$uri,$plan,$publish);
+            });
+        }
+        return self::verifyUpdate($entry,$entry->uri,$plan,$publish);
+    }
+
+    private static function verifyUpdate(Entry $entry,string $uri,array $plan,bool $publish): Entry
+    {
+        $saved = Entry::find()->uid($entry->uid)->siteId($entry->siteId)->drafts(null)->status(null)->one();
+        if (!$saved || $saved->uri !== $uri || self::mappedValues($saved,$plan) !== $plan['values']
+            || ($publish ? !$saved->getIsCanonical() || $saved->getStatus() !== Entry::STATUS_LIVE : !$saved->getIsUnpublishedDraft())) {
+            throw new RuntimeException('Cannot verify updated Craft fields, status and URL.');
+        }
+        return $saved;
+    }
+
+    private static function mappedValues(Entry $entry,array $plan): array
+    {
+        $values = [];
+        foreach ($plan['values'] as $handle=>$value) {
+            $native = $handle === 'title' ? $entry->title : $entry->getFieldValue($handle);
+            if (in_array($handle,$plan['url_fields'] ?? [],true)) {
+                $native = $native?->getType() === 'url' ? $native->getValue() : null;
+            }
+            $values[$handle] = $native;
+        }
+        return $values;
     }
 }

@@ -138,6 +138,41 @@ try {
         throw new RuntimeException('Public Craft entry, guest URL, receipt or replay mismatch.');
     }
     echo "Public entry, mapped guest page, final receipt and replay passed.\n";
+    $live->setFieldValue('editorNote','Handmatig behouden');
+    $live->setFieldValue('adviceLink',array_replace($live->adviceLink->serialize(),['urlSuffix'=>'#redactie']));
+    if (!Craft::$app->getElements()->saveElement($live)) { throw new RuntimeException('Cannot prepare editorial changes.'); }
+    $secondVersion = ['id'=>'00000000-0000-4000-8000-000000000089','version_number'=>2,'content_item_version_id'=>'102',
+        'source_sha256'=>str_repeat('c',64),'publication_status'=>'draft',
+        'content'=>['heading'=>'Vervolgadvies','link'=>'https://example.org/vervolg']]+$publish;
+    $apply = static function (array $version) use ($dir,$key,$origin,$site,$actor,$attempt) {
+        $bytes = json_encode($version,JSON_THROW_ON_ERROR);
+        return \InSpace\NovaCraft\Connection::deliverDraft($dir,$key,$origin,$site,$bytes,(string)$actor->id,$attempt,'"'.hash('sha256',$bytes).'"',true);
+    };
+    try { $apply($secondVersion); throw new LogicException('Creation permission allowed an update to a live entry.'); }
+    catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'live entry updates')) { throw $e; } }
+    \InSpace\NovaCraft\Connection::handle($dir,$key,$settings+['publication_mode'=>'delivery_updates']);
+    if ($apply($secondVersion) !== $publicId || $apply($secondVersion) !== $publicId) { throw new RuntimeException('Update changed native ID.'); }
+    $current = Entry::find()->id($publicId)->siteId($example->siteId)->one();
+    $guest = file_get_contents('http://127.0.0.1/'.$uri.'-public',false,stream_context_create(['http'=>['header'=>"Host: localhost:18751\r\n",'follow_location'=>0]]));
+    $events = json_decode(file_get_contents($dir.'/history'),true,flags:JSON_THROW_ON_ERROR);
+    if (end($events)['publication']['cms_status'] !== 'live' || !str_contains($guest,'Vervolgadvies') || $current->editorNote !== 'Handmatig behouden'
+        || $current->adviceLink->getUrl() !== 'https://example.org/vervolg#redactie') { throw new RuntimeException('Update lost mapped or editorial content.'); }
+    foreach ([['version_number'=>1],['version_number'=>3,'domain_id'=>'999']] as $invalid) {
+        try {
+            $apply($invalid+['id'=>'00000000-0000-4000-8000-0000000000'.(isset($invalid['domain_id'])?'91':'90'),
+                'content_item_version_id'=>'103']+$secondVersion);
+            throw new LogicException('Accepted a stale or foreign version.');
+        } catch (RuntimeException $e) {
+            if (!str_contains($e->getMessage(),'owns this target') && !str_contains($e->getMessage(),'another source')) { throw $e; }
+        }
+    }
+    echo "Newer Craft delivery retained the canonical ID, editorial note and native link settings. Rejected stale and foreign versions.\n";
+    $promote = ['id'=>'00000000-0000-4000-8000-000000000092','url'=>rtrim($example->getSite()->getBaseUrl(),'/').'/'.$uri,'publication_status'=>'publish']+$secondVersion;
+    $promotedId = $apply($promote);
+    $promoted = Entry::find()->id($promotedId)->siteId($example->siteId)->one();
+    if (!$promoted || $promoted->uri !== $uri || $promoted->getStatus() !== Entry::STATUS_LIVE || $promoted->uid !== $draft->uid
+        || $apply($promote) !== $promotedId) { throw new RuntimeException('Could not promote the owned native draft.'); }
+    echo "A later publish delivery promoted the original Craft draft to a live canonical entry.\n";
     echo "Receipt retries replayed both events around one verified native draft.\n";
 } finally {
     $live = Entry::find()->uri($uri.'-public')->siteId($example->siteId)->status(null)->one();
@@ -145,7 +180,7 @@ try {
     proc_terminate($service);
     proc_close($service);
     $draft = Entry::find()->uri($uri)->siteId($example->siteId)->drafts(null)->status(null)->one();
-    if ($draft && $draft->getIsUnpublishedDraft() && $draft->slug === $slug) { Craft::$app->getElements()->deleteElement($draft); }
+    if ($draft && $draft->slug === $slug) { Craft::$app->getElements()->deleteElement($draft); }
     $cliDraft = Entry::find()->uri($uri.'-worker')->siteId($example->siteId)->drafts(null)->status(null)->one();
     if ($cliDraft && $cliDraft->getIsUnpublishedDraft() && $cliDraft->slug === $slug.'-worker') { Craft::$app->getElements()->deleteElement($cliDraft); }
     $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($dir,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::CHILD_FIRST);

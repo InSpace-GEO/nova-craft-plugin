@@ -72,6 +72,27 @@ try {
         throw new RuntimeException('The captured Craft entry lost its field data.');
     }
     echo "Craft captured title, text and Link settings survived example edit and deletion\n";
+    $next = ['id'=>'00000000-0000-4000-8000-000000000005','version_number'=>2,'content_item_version_id'=>'102',
+        'url'=>$delivery['url'].'-frozen','source_sha256'=>str_repeat('a',64)]+$delivery;
+    $nextPlan = ['values'=>['bodyHeading'=>'Tweede advies']]+$frozenPlan;
+    $journal = $dir.'/'.hash('sha256',json_encode([$site->id,$frozen->uri],JSON_THROW_ON_ERROR));
+    $prior = json_decode(file_get_contents($journal),true,flags:JSON_THROW_ON_ERROR);
+    $prior['pending'] = ['identity'=>[$next['site_id'],$next['url_id'],$next['id'],$next['content_item_version_id'],$next['source_sha256']],
+        'before'=>hash('sha256',json_encode([['bodyHeading'=>$frozen->bodyHeading],false],JSON_THROW_ON_ERROR))];
+    file_put_contents($journal,json_encode($prior,JSON_THROW_ON_ERROR));
+    $frozen->setFieldValue('bodyHeading','Redactionele correctie');
+    if (!Craft::$app->getElements()->saveElement($frozen)) { throw new RuntimeException('Could not prepare editorial edit.'); }
+    try { DraftWriter::create($dir,$next,$nextPlan,(string)$actor->id); throw new LogicException('Lost a concurrent editorial change.'); }
+    catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'during update recovery')) { throw $e; } }
+    $frozen->setFieldValue('bodyHeading','Lokale inspectie');
+    if (!Craft::$app->getElements()->saveElement($frozen)) { throw new RuntimeException('Could not restore draft heading.'); }
+    if (DraftWriter::create($dir,$next,$nextPlan,(string)$actor->id) !== $frozenId) { throw new RuntimeException('Updated a different draft.'); }
+    $saved = Entry::find()->id($frozenId)->siteId($site->id)->drafts(null)->status(null)->one();
+    if (!$saved->getIsUnpublishedDraft() || $saved->bodyHeading !== 'Tweede advies') { throw new RuntimeException('Lost draft status or updated heading.'); }
+    file_put_contents($journal,json_encode($prior,JSON_THROW_ON_ERROR));
+    if (DraftWriter::create($dir,$next,$nextPlan,(string)$actor->id) !== $frozenId ||
+        isset(json_decode(file_get_contents($journal),true,flags:JSON_THROW_ON_ERROR)['pending'])) { throw new RuntimeException('Could not recognize applied update.'); }
+    echo "Draft update recovery preserved a conflicting edit and recognized the completed native save.\n";
     $publishedId = DraftWriter::create($dir,['publication_status'=>'publish','url'=>$delivery['url'].'-live']+$delivery,$plan,(string)$actor->id,true);
     $live = Entry::find()->id($publishedId)->siteId($site->id)->one();
     if (!$live || $live->getStatus() !== Entry::STATUS_LIVE || !$live->getIsCanonical() || $live->bodyHeading !== 'Lokale inspectie') {

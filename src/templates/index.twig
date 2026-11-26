@@ -13,7 +13,7 @@
         <label>Website identifier (UUID)<input name="site_id" required></label>
         <label>Website access token<input type="password" name="token" autocomplete="new-password"></label>
         <label>Posting user<input name="posting_username"></label>
-        <label>Webhook publication mode<select name="publication_mode"><option value="draft">Accept draft deliveries only</option><option value="delivery">Allow deliveries to publish new entries</option></select></label>
+        <label>Webhook publication mode<select name="publication_mode"><option value="draft">Accept draft deliveries only</option><option value="delivery">Allow deliveries to publish new entries</option><option value="delivery_updates">Allow deliveries to publish and update NOVA entries</option></select></label>
         <label>Ready webhook notification URL<input readonly value="{{ siteUrl(craft.app.config.general.actionTrigger ~ '/nova/ready/index') }}"></label>
         <label>Notification signing secret<input type="password" name="webhook_secret" autocomplete="new-password"></label>
         <button type="submit" class="nova-button nova-button-primary">Save connection</button>

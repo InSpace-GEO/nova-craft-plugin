@@ -43,10 +43,14 @@ final class DraftDelivery
             self::store($path,$job);
         }
         if ($job['phase'] === 'received') {
-            $id = DraftWriter::create($directory.'/drafts',$snapshot,$plan,$actor,$allowPublish);
+            $id = DraftWriter::create($directory.'/drafts',$snapshot,$plan,$actor,$allowPublish,$allowPublish && ($connection['allow_live_updates'] ?? false),$updated);
             $draft = Entry::find()->id($id)->siteId($plan['scope'][0])->drafts(null)->status(null)->one();
             $url = $draft ? rtrim($draft->getSite()->getBaseUrl(),'/').'/'.$draft->uri : null;
             $live = $draft && $draft->getIsCanonical() && $draft->getStatus() === Entry::STATUS_LIVE;
+            if ($updated && $draft) {
+                $state = $live ? 'publish' : 'draft';
+                $intent = PublicationPolicy::resolve($snapshot,$state,$state);
+            }
             if (!$draft || ($intent === 'publish' ? !$live : !$draft->getIsUnpublishedDraft()) || $url !== rtrim($snapshot['url'],'/')) {
                 throw new RuntimeException('Cannot verify the saved draft URL and status.');
             }
@@ -57,7 +61,7 @@ final class DraftDelivery
                 }
                 if ($saved !== $value) { throw new RuntimeException('Cannot verify the saved mapped fields.'); }
             }
-            foreach ($plan['omit_on_create'] as $handle) {
+            foreach ($updated ? [] : $plan['omit_on_create'] as $handle) {
                 if (!in_array($draft->getFieldValue($handle),[null,''],true)) { throw new RuntimeException('Cannot verify the saved omissions.'); }
             }
             $at = gmdate('Y-m-d\TH:i:s\Z');

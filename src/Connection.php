@@ -136,8 +136,9 @@ final class Connection
                 if ($changed) { unset($state['posting_user_id'],$state['posting_username']); }
                 if ($changed || isset($input['publication_mode'])) {
                     $mode = $input['publication_mode'] ?? 'draft';
-                    if (!in_array($mode,['draft','delivery'],true)) { throw new InvalidArgumentException('Select a publication mode.'); }
-                    $state['allow_publish'] = $mode === 'delivery';
+                    if (!in_array($mode,['draft','delivery','delivery_updates'],true)) { throw new InvalidArgumentException('Select a publication mode.'); }
+                    $state['allow_publish'] = $mode !== 'draft';
+                    $state['allow_live_updates'] = $mode === 'delivery_updates';
                 }
                 if (array_key_exists('posting_user_id',$input)) {
                     $state['posting_user_id'] = (string)$input['posting_user_id'];
@@ -187,7 +188,7 @@ final class Connection
                 } finally { if ($tmp && is_file($tmp)) { unlink($tmp); } }
             }
             return ['base_url'=>$state['base_url'], 'site_id'=>$state['site_id'], 'has_token'=>$state['token'] !== '', 'posting_username'=>$state['posting_username'] ?? '',
-                'publication_mode'=>($state['allow_publish'] ?? false) ? 'delivery' : 'draft',
+                'publication_mode'=>($state['allow_live_updates'] ?? false) ? 'delivery_updates' : (($state['allow_publish'] ?? false) ? 'delivery' : 'draft'),
                 'discovery_auth_status'=>self::authStatus($directory,$state),'resume_discovery'=>$resumeDiscovery,
                 'more_history'=>$state['more_history'] ?? false, 'has_secret'=>$state['webhook_secret'] !== '', 'log'=>array_reverse($state['log'] ?? []), 'events'=>array_values($state['events'])];
         } finally {

@@ -146,10 +146,11 @@ try {
         if ($record) { $record('Snapshot verified', $id); }
         $result = ['delivery_id' => $id, 'version_id' => $snapshot['content_item_version_id']];
         if ($worker || $id === $draftId) {
-            $public = $ready && \InSpace\NovaCraft\PublicationPolicy::resolve($snapshot,'draft') === 'publish';
-            $result[$public ? 'entry_id' : 'draft_id'] = ($worker || $report)
+            $nativeId = ($worker || $report)
                 ? \InSpace\NovaCraft\Connection::deliverDraft($directory,$key,$base,$site,$bytes,$actorId,$headers['x-nova-attempt-id'][0],$headers['etag'][0],$ready)
                 : \InSpace\NovaCraft\Connection::createDraft($directory,$key,$base,$site,$snapshot,$actorId);
+            $public = $ready && \craft\elements\Entry::find()->id($nativeId)->site('*')->status('live')->exists();
+            $result[$public ? 'entry_id' : 'draft_id'] = $nativeId;
             if ($worker || $report) { $record($public ? 'Published entry confirmed' : 'Draft delivery confirmed',$id); }
         }
         if ($planning) {
