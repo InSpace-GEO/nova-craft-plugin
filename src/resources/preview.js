@@ -662,6 +662,7 @@ function setup(form) {
     const byHandle = new Map();
     if (!region) return byHandle;
     for (const node of region.querySelectorAll('[data-nova-field]')) {
+      if (node.closest('[hidden],[aria-hidden="true"]') || (node.checkVisibility ? !node.checkVisibility({visibilityProperty:true}) : !node.getClientRects().length)) continue;
       const handle = node.dataset.novaField;
       if (!byHandle.has(handle)) byHandle.set(handle, []);
       byHandle.get(handle).push(node);
@@ -704,6 +705,10 @@ function setup(form) {
       if (!byHandle.has(handle)) byHandle.set(handle, []);
       byHandle.get(handle).push(node);
     }
+    // Multiple occurrences are trustworthy only when the template identifies the field.
+    for (const [handle,nodes] of byHandle) {
+      if (nodes.length > 1 && !marked.has(handle)) byHandle.delete(handle);
+    }
     return byHandle;
   }
 
@@ -717,11 +722,12 @@ function setup(form) {
     const marked = new Map();
     for (const [handle,nodes] of inventory) {
       const state = previewStates[handle];
-      if (!state || nodes.length !== 1) continue;
-      const node = nodes[0];
-      const previous = marked.get(node);
-      if (!previous || previous === 'unmapped') marked.set(node,state);
-      else if (state !== 'unmapped' && state !== previous) marked.set(node,'mixed');
+      if (!state) continue;
+      for (const node of nodes) {
+        const previous = marked.get(node);
+        if (!previous || previous === 'unmapped') marked.set(node,state);
+        else if (state !== 'unmapped' && state !== previous) marked.set(node,'mixed');
+      }
     }
     if (region && !region.ownerDocument.querySelector('style[data-nova-preview-styles]')) {
       const style = region.ownerDocument.createElement('style');
@@ -736,7 +742,7 @@ function setup(form) {
         [data-nova-preview-mark="selected"] { outline:3px solid #8511d9!important; outline-offset:4px!important }`;
       region.ownerDocument.head.append(style);
     }
-    if (matches?.length === 1) marked.set(matches[0],'selected');
+    for (const node of matches || []) marked.set(node,'selected');
     form.querySelector('[data-preview-mixed]').hidden = ![...marked.values()].includes('mixed');
     for (const [node,state] of marked) node.dataset.novaPreviewMark = state;
     restore = () => { for (const node of marked.keys()) delete node.dataset.novaPreviewMark; };
@@ -751,7 +757,7 @@ function setup(form) {
         }
         const marker = event.target.closest('[data-nova-field]');
         const candidates = [...targets(region)].filter(([handle,nodes]) =>
-          nodes.length === 1 && (marker ? nodes[0] === marker : nodes[0].contains(event.target)));
+          nodes.some(node => marker ? node === marker : node.contains(event.target)));
         if (candidates.length !== 1) {
           status.textContent = 'This part of the template has no unique entry field. Choose a destination from the field list.';
           return;
@@ -762,15 +768,14 @@ function setup(form) {
         field.dispatchEvent(new Event('change'));
       });
     }
-    if (matches?.length === 1) {
-      const target = matches[0];
-      const outline = target.style.outline;
-      target.style.outline = '3px solid #8511d9';
-      const clearMarks = restore;
-      restore = () => { clearMarks(); target.style.outline = outline; };
-      status.textContent = 'Highlighted ' + field.selectedOptions[0].textContent.trim() + '.';
-      const offset = target.getBoundingClientRect().top;
-      if (reveal && (offset < 0 || offset > frame.clientHeight - 40)) frame.contentWindow.scrollBy(0, offset - 32);
+    if (matches?.length) {
+      const label = field.selectedOptions[0].textContent.trim();
+      status.textContent = 'Highlighted ' + label + (matches.length > 1 ? ' in ' + matches.length + ' places.' : '.');
+      const inView = matches.some(node => {
+        const rect = node.getBoundingClientRect();
+        return rect.bottom > 0 && rect.top < frame.clientHeight - 40;
+      });
+      if (reveal && !inView) frame.contentWindow.scrollBy(0, matches[0].getBoundingClientRect().top - 32);
     } else {
       status.textContent = region
         ? 'This field has no unique visible target on the example page. Use the field list to configure its mapping.'
