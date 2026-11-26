@@ -395,6 +395,10 @@ function setupRules(form) {
       return;
     }
     const seq = ++ticket;
+    if (active !== identity) {
+      model = null;
+      renderOverview();
+    }
     active = identity;
     const previous = edits.get(identity);
     const data = new FormData(form);
