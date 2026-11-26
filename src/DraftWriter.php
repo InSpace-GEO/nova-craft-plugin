@@ -267,7 +267,7 @@ final class DraftWriter
                 $record = ['uid'=>StringHelper::UUID(),'identity'=>$identity,'version'=>$delivery['version_number'],'owner'=>$owner];
             }
             $elements = Craft::$app->getElements();
-            $labels = array_filter($values,static fn ($handle)=>str_starts_with($handle,'label:'),ARRAY_FILTER_USE_KEY);
+            $labels = array_filter(array_diff_key($values,$matrix),static fn ($handle)=>str_starts_with($handle,'label:'),ARRAY_FILTER_USE_KEY);
             foreach ($labels as $handle=>$value) {
                 $parent = substr($handle,6);
                 $attributes['fieldValues'][$parent] = self::withLabel($example,$parent,$value,$attributes['fieldValues'] ?? []);
@@ -375,6 +375,13 @@ final class DraftWriter
             foreach ($values as $handle=>$value) {
                 if (!str_starts_with($handle,'label:')) { continue; }
                 $parent = substr($handle,6);
+                if (str_starts_with($parent,'matrix:')) {
+                    [$source,$child] = array_slice(explode(':',$parent),-2);
+                    $block = $blockEdits[$source] ??= MatrixTargets::block($entry,$parent,$plan);
+                    if (!$block->canSave(Craft::$app->getUser()->getIdentity())) { throw new RuntimeException('The posting user cannot edit this Matrix block.'); }
+                    $block->setFieldValue($child,self::withLabel($block,$child,$value));
+                    continue;
+                }
                 $entry->setFieldValue($parent,self::withLabel($entry,$parent,$value));
             }
             if ($publish) {
@@ -416,13 +423,7 @@ final class DraftWriter
         $field = $entry->getFieldLayout()->getFieldByHandle($parent);
         if (!$field instanceof \craft\fields\Link || !$field->showLabelField) { throw new RuntimeException('The Craft link no longer supports custom text.'); }
         $settings = array_key_exists($parent,$pending) ? $pending[$parent] : $entry->getFieldValue($parent)?->serialize();
-        if (!$settings && $value !== null && $value !== '') { throw new RuntimeException('A custom label needs a populated link destination.'); }
-        if (!$settings) { return null; }
-        $settings = ['label'=>$value === '' ? null : $value]+$settings;
-        if (($field->normalizeValue($settings,$entry)?->serialize()['label'] ?? '') !== ($value ?? '')) {
-            throw new RuntimeException('Craft cannot retain the supplied custom link text.');
-        }
-        return $settings;
+        return NativeField::labelAttributes($field,$settings,$value,$entry);
     }
 
     private static function linkAttributes(Entry $entry,string $handle,string $type,string $value): array
@@ -463,7 +464,7 @@ final class DraftWriter
     public static function fieldValue(Entry $entry,string $handle,array $plan): mixed
     {
         if (str_starts_with($handle,'label:')) {
-            $link = $entry->getFieldValue(substr($handle,6));
+            $link = self::fieldValue($entry,substr($handle,6),$plan);
             return $link instanceof \craft\fields\data\LinkData ? ($link->getLabel(true) ?? '') : '';
         }
         if (str_starts_with($handle,'matrix:')) {

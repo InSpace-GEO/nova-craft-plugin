@@ -144,8 +144,8 @@ final class DraftController extends Controller
                 $capture ??= \InSpace\NovaCraft\DraftWriter::captureExample($entry);
                 if ($capture !== null) { $projection['example'] = $capture; }
                 foreach (array_unique(array_merge(array_values($projection['targets']),$projection['omissions'])) as $target) {
-                    if (isset($matrix[$target])) { $target = explode(':',$target)[1]; }
                     if (str_starts_with($target,'label:')) { $target = substr($target,6); }
+                    if (str_starts_with($target,'matrix:')) { $target = explode(':',$target)[1]; }
                     if ($target !== 'title') {
                         $projection['instances'][$target] = $entry->getFieldLayout()->getFieldByHandle($target)->layoutElement->uid;
                     }
@@ -155,6 +155,10 @@ final class DraftController extends Controller
             $samples = [];
             foreach (array_keys($available) as $handle) {
                 if (str_starts_with($handle,'label:')) {
+                    if (isset($matrix[$handle])) {
+                        if ($sample = $matrix[$handle]['sample']) { $samples[$handle] = $sample; }
+                        continue;
+                    }
                     $link = $entry->getFieldValue(substr($handle,6));
                     if ($link && $link->getUrl()) { $samples[$handle] = ['url'=>$link->getUrl(),'text'=>$link->getLabel() ?: $link->getUrl()]; }
                     continue;

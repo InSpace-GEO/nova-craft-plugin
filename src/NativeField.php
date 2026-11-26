@@ -35,4 +35,15 @@ final class NativeField
     {
         return strlen($value) <= 254 && filter_var($value,FILTER_VALIDATE_EMAIL) !== false && !preg_match('/[\r\n]/',$value);
     }
+
+    public static function labelAttributes(Link $field,?array $settings,?string $value,?\craft\elements\Entry $entry): ?array
+    {
+        if (!$settings && $value !== null && $value !== '') { throw new \RuntimeException('A custom label needs a populated link destination.'); }
+        if (!$settings) { return null; }
+        $settings = ['label'=>$value === '' ? null : $value]+$settings;
+        if (($field->normalizeValue($settings,$entry)?->serialize()['label'] ?? '') !== ($value ?? '')) {
+            throw new \RuntimeException('Craft cannot retain the supplied custom link text.');
+        }
+        return $settings;
+    }
 }

@@ -43,8 +43,13 @@ final class MatrixTargets
                         $typeName = NativeField::valueType($field);
                         $sample = $saved['value'];
                         if ($field instanceof \craft\fields\Link) {
+                            $link = $field->normalizeValue($sample,null);
+                            if ($field->showLabelField) {
+                                $fields['label:'.$prefix.$child] = ['label'=>$name.$field->name.' · Link text','optional'=>true,
+                                    'sample'=>$link?->getUrl() ? ['url'=>$link->getUrl(),'text'=>$link->getLabel() ?: $link->getUrl()] : null];
+                            }
                             if ($typeName !== 'url' || ($sample && ($sample['type'] ?? null) !== 'url')) { continue; }
-                            $sample = $field->normalizeValue($sample,null)?->getUrl();
+                            $sample = $link?->getUrl();
                         }
                         $fields[$prefix.$child] = ['label'=>$name.$field->name,'sample'=>$sample,
                             'type'=>$typeName,'optional'=>!$field->layoutElement->required];
@@ -58,7 +63,8 @@ final class MatrixTargets
     public static function applyToExample(array &$plan): array
     {
         $changes = $plan['values'] + array_fill_keys($plan['omit_on_create'],null);
-        $matrix = array_filter($changes,static fn ($key)=>str_starts_with($key,'matrix:'),ARRAY_FILTER_USE_KEY);
+        $matrix = array_filter($changes,static fn ($key)=>str_starts_with($key,'matrix:'),ARRAY_FILTER_USE_KEY)
+            + array_filter($changes,static fn ($key)=>str_starts_with($key,'label:matrix:'),ARRAY_FILTER_USE_KEY);
         if (!$matrix) { return []; }
         $allowed = self::fields($plan['example'] ?? []);
         foreach ($matrix as $handle=>$value) {
@@ -72,7 +78,8 @@ final class MatrixTargets
             }
             $child = substr($handle,strrpos($handle,':')+1);
             $fields = &$plan['example']['fields'];
-            foreach (self::path($plan['example'],$handle) as [$parent,$source,$index]) {
+            $isLabel = str_starts_with($handle,'label:');
+            foreach (self::path($plan['example'],$isLabel ? substr($handle,6) : $handle) as [$parent,$source,$index]) {
                 $block = &$fields[$parent]['value'][$index];
                 $fields = &$block['fields'];
             }
@@ -80,7 +87,10 @@ final class MatrixTargets
                 if (trim((string)$value) === '') { throw new RuntimeException('A Matrix entry title is required.'); }
                 $block['title'] = $value;
             } else {
-                if ($value !== null && $suppliedType === 'url') {
+                if ($isLabel) {
+                    $field = Craft::$app->getEntries()->getEntryType($block['typeUid'])->getFieldLayout()->getFieldByHandle($child);
+                    $value = NativeField::labelAttributes($field,$block['fields'][$child]['value'],$value,null);
+                } elseif ($value !== null && $suppliedType === 'url') {
                     $field = Craft::$app->getEntries()->getEntryType($block['typeUid'])->getFieldLayout()->getFieldByHandle($child);
                     $value = NativeField::urlAttributes($field,$block['fields'][$child]['value'] ?? [],$value);
                 }

@@ -197,6 +197,13 @@ try {
     [$first,$second] = $capture['matrixSources']['materiaalstappen'];
     [$grain,$edge] = $capture['matrixSources']['@children'][$second]['controlepunten'];
     $prefix = "matrix:materiaalstappen:$second:controlepunten:";
+    $omitLabel = ['example'=>$capture,'values'=>[],'omit_on_create'=>["label:matrix:materiaalstappen:$second:adviceLink"]];
+    \InSpace\NovaCraft\MatrixTargets::applyToExample($omitLabel);
+    $linkSettings = $capture['fields']['materiaalstappen']['value'][1]['fields']['adviceLink']['value'];
+    $linkSettings['label'] = null;
+    if ($omitLabel['example']['fields']['materiaalstappen']['value'][1]['fields']['adviceLink']['value'] != $linkSettings) {
+        throw new RuntimeException('Omitting the button text changed other Matrix link settings.');
+    }
     $wrongType = ['example'=>$capture,'values'=>["matrix:materiaalstappen:$second:adviceEmail"=>'Ordinary copy'],'omit_on_create'=>[]];
     try {
         \InSpace\NovaCraft\MatrixTargets::applyToExample($wrongType);
@@ -204,17 +211,19 @@ try {
     } catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'field type changed')) { throw $e; } }
     $detail = ['id'=>'detail','label'=>'Controlepunt']+$field;
     $email = ['id'=>'advisor','label'=>'Material advisor','value_type'=>'email']+$field;
-    $matrixFields = [$field,$detail,$email,['id'=>'manual','label'=>'Manual URL','value_type'=>'url']+$field];
+    $matrixFields = [$field,$detail,$email,['id'=>'caption','label'=>'Button text','required'=>false]+$field,
+        ['id'=>'manual','label'=>'Manual URL','value_type'=>'url','required'=>false]+$field];
     $matrixUri = 'materiaalnotities/'.$slug;
     $matrixAuthority = ['scope'=>[$material->siteId,$material->sectionId,$material->typeId,$material->id],
         'template'=>['page_type'=>'service','name'=>'Region','definition'=>['fields'=>$matrixFields]],
         'targets'=>['heading'=>"matrix:materiaalstappen:$second:title",'detail'=>$prefix.$edge.':demoBody','advisor'=>"matrix:materiaalstappen:$second:adviceEmail",
-            'manual'=>"matrix:materiaalstappen:$second:adviceLink"],
+            'caption'=>"label:matrix:materiaalstappen:$second:adviceLink",'manual'=>"matrix:materiaalstappen:$second:adviceLink"],
         'omissions'=>["matrix:materiaalstappen:$first:demoBody",$prefix.$grain.':demoBody'],'example'=>$capture];
     file_put_contents($folder.'/'.$template.'-2.json',json_encode($matrixAuthority,JSON_THROW_ON_ERROR));
     $matrixDelivery = ['id'=>'00000000-0000-4000-8000-000000000097','url'=>'http://localhost:18751/'.$matrixUri,
         'configuration'=>['revision'=>2,'fields'=>$matrixFields]+$delivery['configuration'],
-        'content'=>['heading'=>'Controle na montage','detail'=>'Loop de randen na.','advisor'=>'draft@example.test','manual'=>'https://example.test/draft']]+$delivery;
+        'content'=>['heading'=>'Controle na montage','detail'=>'Loop de randen na.','advisor'=>'draft@example.test',
+            'caption'=>'Open de handleiding','manual'=>'https://example.test/draft']]+$delivery;
     $draftMatrixId = $apply($matrixDelivery);
     $promoteMatrix = ['id'=>'00000000-0000-4000-8000-000000000098','version_number'=>2,'content_item_version_id'=>'102',
         'source_sha256'=>str_repeat('f',64),'publication_status'=>'publish','content'=>['heading'=>'Afwerking na montage','detail'=>'Inspecteer de afgewerkte rand.',
@@ -229,10 +238,21 @@ try {
     if ($draftMatrixId !== $liveMatrixId || end($events)['publication']['url_status'] !== 'final' ||
         !str_contains($guest,'<h2>Afwerking na montage</h2>') || !str_contains($guest,'<h3>Voel het oppervlak</h3><p>Inspecteer de afgewerkte rand.</p>')
         || !str_contains($guest,'href="mailto:afwerking@example.test"')
-        || $manualLinks->length !== 1 || $manual->textContent !== 'Lees het montageadvies' || $manual->getAttribute('target') !== '_blank'
+        || $manualLinks->length !== 1 || $manual->textContent !== 'Open de handleiding' || $manual->getAttribute('target') !== '_blank'
         || !in_array('noopener',explode(' ',$manual->getAttribute('rel')),true)
         || str_contains($guest,'Volg de lijnen van het eiken.') || str_contains($guest,'Bekijk het materiaal bij daglicht.')) {
         throw new RuntimeException('Matrix draft promotion, mapped heading or create-only omission failed.');
+    }
+    $captionUpdate = ['id'=>'00000000-0000-4000-8000-000000000099','version_number'=>3,'content_item_version_id'=>'103',
+        'source_sha256'=>str_repeat('9',64)]+$promoteMatrix;
+    unset($captionUpdate['content']['manual']);
+    $captionUpdate['content']['caption'] = 'Bekijk de montagehandleiding';
+    if ($apply($captionUpdate) !== $liveMatrixId) { throw new RuntimeException('Matrix label update changed entry identity.'); }
+    $guest = file_get_contents('http://127.0.0.1/'.$matrixUri,false,stream_context_create(['http'=>['header'=>"Host: localhost:18751\r\n"]]));
+    $document->loadHTML($guest,LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+    $manual = (new DOMXPath($document))->query('//a[@href="https://example.test/manual#montage"]')->item(0);
+    if ($manual?->textContent !== 'Bekijk de montagehandleiding' || $manual->getAttribute('target') !== '_blank') {
+        throw new RuntimeException('Independent Matrix label update changed the destination or button settings.');
     }
     echo "Matrix draft omission and mapped update verified on promotion and final receipt.\n";
     echo "Receipt retries replayed both events around one verified native draft.\n";
