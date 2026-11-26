@@ -293,10 +293,14 @@ function setupRules(form) {
       window.removeEventListener('beforeunload', warnBeforeLeaving);
     }
   }
+  function savedLayoutStatus() {
+    if (model.differentExample) return 'These rules belong to this destination. Save to use the selected example for future deliveries.';
+    return model.revision ? 'Saved layout · Revision ' + model.revision : 'New layout.';
+  }
   function updateEditStatus() {
     model.edited = Object.keys(model.changes).length > 0 || Object.keys(model.repairs).length > 0;
     updateLeaveWarning();
-    status.textContent = model.edited ? 'Unsaved layout changes.' : model.revision ? 'Saved layout · Revision ' + model.revision : 'New layout.';
+    status.textContent = model.edited ? 'Unsaved layout changes.' : savedLayoutStatus();
   }
   function matchesSavedRule(handle, value) {
     const saved = model.fields[handle];
@@ -443,7 +447,7 @@ function setupRules(form) {
       form.querySelector('[data-rule-inputs]').disabled = save.disabled;
       reload.hidden = !model.conflict;
       status.textContent = model.conflict ? 'A newer layout revision exists. Reload before saving.' :
-        (Object.keys(model.changes).length || Object.keys(model.repairs).length) ? 'Unsaved layout changes.' : model.revision ? 'Saved layout · Revision ' + model.revision : 'New layout.';
+        (Object.keys(model.changes).length || Object.keys(model.repairs).length) ? 'Unsaved layout changes.' : savedLayoutStatus();
       return;
     }
     const seq = ++ticket;
@@ -524,7 +528,7 @@ function setupRules(form) {
       renderSeo();
       renderRepairs();
       save.disabled = false;
-      status.textContent = result.differentExample ? 'These rules belong to this destination. Save to use the selected example for future deliveries.' : result.revision ? 'Saved layout · Revision ' + result.revision : 'New layout.';
+      status.textContent = savedLayoutStatus();
     } catch (error) {
       if (active === identity && (seq === ticket || previous?.busy)) {
         status.textContent = error.message || 'Could not load or save the layout. Retry or check your access.';
@@ -926,7 +930,7 @@ function setup(form) {
       frame.removeAttribute('src');
       frame.hidden = true;
       resizePreview();
-      status.textContent = 'This entry has no same-origin preview URL.';
+      status.textContent = entry.value ? 'This entry has no same-origin preview URL.' : 'Choose an example to preview its layout.';
       return;
     }
     frame.hidden = false;
