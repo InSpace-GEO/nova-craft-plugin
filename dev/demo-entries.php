@@ -164,7 +164,7 @@ foreach ($fixtures as $fixture) {
         [$title, $intro, $body, $note] = $row['values'];
         $entry = new Entry(['sectionId' => $section->id, 'typeId' => $type->id, 'siteId' => $site->id, 'title' => $title, 'slug' => $row['slug']]);
         if ($withLink) { $entry->setFieldValue('adviceLink',$exampleLink); }
-        foreach ($specs as $handle=>$spec) { $entry->setFieldValue($handle,$spec[2]); }
+        foreach ($specs as $handle=>$spec) { $entry->setFieldValue($handle,$row[$handle] ?? $spec[2]); }
         $entry->setFieldValues(['serviceCopy' => $intro, 'demoBody' => $body, 'editorNote' => $note, 'seoTitle' => $title, 'metaDescription' => $intro] + $fixture['headings']);
         if (!Craft::$app->getElements()->saveElement($entry)) {
             throw new RuntimeException(json_encode($entry->getErrors()));

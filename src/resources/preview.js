@@ -759,6 +759,27 @@ function setup(form) {
     for (const [handle, value] of Object.entries(values)) {
       if (handle.startsWith('rich:')) {
         const [,parent,kind] = handle.split(':');
+        if (kind === 'alt') {
+          if (!richIndex.has(kind)) {
+            const index = new Map();
+            for (const node of region.querySelectorAll('img')) {
+              if (!node.getClientRects().length || node.closest('nav,footer,[hidden],[aria-hidden="true"]')) continue;
+              if (!index.has(node.alt)) index.set(node.alt,[]);
+              index.get(node.alt).push(node);
+            }
+            richIndex.set(kind,index);
+          }
+          const matches = (richIndex.get(kind).get(value.alt) || []).filter(node=>{
+            const marker = node.closest('[data-nova-field]');
+            return !marker || marker.dataset.novaField === parent;
+          });
+          let url;
+          try { url = new URL(value.src,region.ownerDocument.baseURI).href; } catch { /* A native reference can resolve in the template. */ }
+          const exact = matches.filter(node=>node.src === url);
+          if (exact.length === 1) byHandle.set(handle,exact);
+          else if (!exact.length && value.alt && matches.length === 1) byHandle.set(handle,matches);
+          continue;
+        }
         const tag = kind === 'href' ? 'a' : kind;
         if (!/^(h[1-6]|p|li|strong|em|a|figcaption|th|td)$/.test(tag)) continue;
         if (!richIndex.has(kind)) {

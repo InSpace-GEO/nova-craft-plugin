@@ -43,6 +43,16 @@
         ]
       },
       {
+        "slug": "screen-in-de-tuinkamer",
+        "values": [
+          "Een screen in de tuinkamer",
+          "In de glazen uitbouw valt het middaglicht op de werktafel.",
+          "Een buitenzonwering houdt de werkplek koel.",
+          "Een doorsnede maakt de positie van de cassette duidelijk."
+        ],
+        "projectDetails": "<figure class=\"image\"><img src=\"/nova-demo-assets/screen-profiel.png\" alt=\"Vooraanzicht van de zonwering\"><figcaption>De cassette boven de pui</figcaption></figure>"
+      },
+      {
         "slug": "leeshoek",
         "values": [
           "Een leeshoek onder de trap",

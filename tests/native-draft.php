@@ -126,6 +126,46 @@ try {
         if (str_contains($after,'href=') || !str_contains($after,'Bekijk de leeshoek')) { throw new RuntimeException('Omitting the formatted URL lost its label.'); }
     } finally { Craft::$app->getElements()->deleteElement($unlinked); }
     echo "CKEditor link URL and label, URL omission and independent editorial label on update passed.\n";
+    $illustration = Entry::find()->section('atelierprojecten')->slug('screen-in-de-tuinkamer')->one();
+    $pictureDesign = DraftWriter::captureExample($illustration);
+    $pictureHtml = $pictureDesign['fields']['projectDetails']['value'];
+    $alt = 'rich:projectDetails:alt:1';
+    $withoutAlt = '<p><img src="/illustratie.png" width="320"></p>';
+    $rawTargets = \InSpace\NovaCraft\RichText::fields('projectDetails',$withoutAlt);
+    $added = \InSpace\NovaCraft\RichText::replace('projectDetails',$withoutAlt,[$alt=>'Doorsnede "A"'],$rawTargets,null);
+    if ($added !== '<p><img alt="Doorsnede &quot;A&quot;" src="/illustratie.png" width="320"></p>') { throw new RuntimeException('Missing native image alt could not be populated.'); }
+    $checkpoint = \InSpace\NovaCraft\RichText::checkpoint('projectDetails',$added,[$alt=>'Doorsnede "A"'],$rawTargets);
+    try {
+        \InSpace\NovaCraft\RichText::replace('projectDetails',str_replace('illustratie.png','ander.png',$added),[$alt=>'Nieuw'],$rawTargets,$checkpoint);
+        throw new LogicException('An editor-replaced image received the old description.');
+    } catch (RuntimeException $error) { if (!str_contains($error->getMessage(),'changed')) { throw $error; } }
+    $altText = 'Cassette met doek & twee geleiders';
+    $picturePlan = ['example'=>$pictureDesign,'values'=>[$alt=>$altText],'omit_on_create'=>[]]+$richPlan;
+    foreach ([false,true] as $omit) {
+        $richDelivery['url'] .= '-image';
+        if ($omit) { $picturePlan['values'] = []; $picturePlan['omit_on_create'] = [$alt]; }
+        $pictureId = DraftWriter::create($dir,$richDelivery,$picturePlan,(string)$actor->id);
+        $picture = Entry::find()->id($pictureId)->drafts()->status(null)->one();
+        try {
+            $expected = str_replace('Vooraanzicht van de zonwering',$omit ? '' : 'Cassette met doek &amp; twee geleiders',$pictureHtml);
+            if (!str_contains($pictureHtml,'Vooraanzicht van de zonwering') || $picture->getFieldValue('projectDetails')->getRawContent() !== $expected) {
+                throw new RuntimeException('Changing the image description changed the illustration.');
+            }
+            if (!$omit) {
+                $caption = str_replace('De cassette boven de pui','Toelichting van de redactie',$expected);
+                $picture->setFieldValue('projectDetails',$caption);
+                if (!Craft::$app->getElements()->saveElement($picture)) { throw new RuntimeException('Could not edit the illustration caption.'); }
+                $picturePlan['values'][$alt] = 'Bovenaanzicht';
+                $next['url'] = $richDelivery['url'];
+                DraftWriter::create($dir,$next,$picturePlan,(string)$actor->id);
+                $updated = Entry::find()->id($pictureId)->drafts()->status(null)->one();
+                if ($updated->getFieldValue('projectDetails')->getRawContent() !== str_replace('Cassette met doek &amp; twee geleiders','Bovenaanzicht',$caption)) {
+                    throw new RuntimeException('Image update lost the edited caption.');
+                }
+            }
+        } finally { Craft::$app->getElements()->deleteElement($picture); }
+    }
+    echo "CKEditor image description, decorative omission and editor caption preservation passed.\n";
     $project->setFieldValue('projectDetails','<craft-entry data-entry-id="123">&nbsp;</craft-entry>');
     if (DraftWriter::captureExample($project) !== null) { throw new RuntimeException('Embedded entry ownership was discarded.'); }
     echo "Captured CKEditor design, formatted link and heading, optional omission and embedded-entry fallback passed.\n";

@@ -21,12 +21,21 @@ final class RichText
                 if (array_pop($stack) !== $tag) { return []; }
                 continue;
             }
-            if (in_array($tag,['br','hr','img','source','wbr','col','input','embed','area','track'],true)) { continue; }
+            if ($tag === 'img') {
+                $number = $counts['alt'] = ($counts['alt'] ?? 0)+1;
+                $attributes = self::attributes($token,$start,4);
+                if ($attributes !== null && isset($attributes['src']) && $attributes['src']['text'] !== '') {
+                    $alt = $attributes['alt'] ?? ['text'=>'','offset'=>$start+4,'length'=>0,'insert'=>true];
+                    $fields["rich:$parent:alt:$number"] = ['tag'=>'alt','number'=>$number,'src'=>$attributes['src']['text']]+$alt;
+                }
+                continue;
+            }
+            if (in_array($tag,['br','hr','source','wbr','col','input','embed','area','track'],true)) { continue; }
             $stack[] = $tag;
             if ($tag === 'a') {
                 $counts['href'] = ($counts['href'] ?? 0)+1;
-                $href = self::linkDestination($token,$start);
-                if ($href) {
+                $href = self::attributes($token,$start,2)['href'] ?? null;
+                if ($href && $href['text'] !== '' && !preg_match('~[\x00-\x20\x7f{}]|^(?!https?:)[a-z][a-z0-9+.\-]*:~i',$href['text'])) {
                     $number = $counts['href'];
                     $fields["rich:$parent:href:$number"] = ['tag'=>'href','number'=>$number]+$href;
                 }
@@ -47,24 +56,22 @@ final class RichText
         return $stack ? [] : $fields;
     }
 
-    /** Read quoted href values without matching text inside another attribute. */
-    private static function linkDestination(string $tag,int $start): ?array
+    /** Return byte ranges for quoted attributes without matching text inside other values. */
+    private static function attributes(string $tag,int $start,int $cursor): ?array
     {
-        $cursor = 2;
-        $destination = null;
+        $attributes = [];
         $attribute = '~\G\s+([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s>]+)))?~';
         while (preg_match($attribute,$tag,$match,PREG_OFFSET_CAPTURE | PREG_UNMATCHED_AS_NULL,$cursor)) {
             $cursor += strlen($match[0][0]);
-            if (strcasecmp($match[1][0],'href') !== 0) { continue; }
-            if ($destination !== null) { return null; }
+            $name = strtolower($match[1][0]);
+            if (!in_array($name,['src','alt','href'],true)) { continue; }
+            if (isset($attributes[$name])) { return null; }
             [$raw,$offset] = $match[2][1] >= 0 ? $match[2] : $match[3];
             if ($offset < 0) { return null; }
-            $url = html_entity_decode($raw,ENT_QUOTES|ENT_HTML5,'UTF-8');
-            if ($url === '' || preg_match('~[\x00-\x20\x7f{}]|^(?!https?:)[a-z][a-z0-9+.\-]*:~i',$url)) { return null; }
-            $destination = ['text'=>$url,'start'=>$start+$match[0][1],'end'=>$start+$cursor,
+            $attributes[$name] = ['text'=>html_entity_decode($raw,ENT_QUOTES|ENT_HTML5,'UTF-8'),'start'=>$start+$match[0][1],'end'=>$start+$cursor,
                 'offset'=>$start+$offset,'length'=>strlen($raw)];
         }
-        return trim(substr($tag,$cursor)) === '>' ? $destination : null;
+        return in_array(trim(substr($tag,$cursor)),['>','/>'],true) ? $attributes : null;
     }
 
     public static function groups(array $plan): array
@@ -80,13 +87,13 @@ final class RichText
     {
         $counts = [];
         foreach (self::fields($parent,$html) as $field) {
-            $key = $field['tag']."\0".$field['text'];
+            $key = $field['tag']."\0".($field['src'] ?? '')."\0".$field['text'];
             $counts[$key] = ($counts[$key] ?? 0)+1;
         }
         foreach ($changes as $key=>$text) {
             if ($text === null) { continue; }
             $source = $original[$key];
-            $last[$key] = ['text'=>$text,'source'=>$source['text'],'unique'=>($counts[$source['tag']."\0".$text] ?? 0) === 1];
+            $last[$key] = ['text'=>$text,'source'=>$source['text'],'src'=>$source['src'] ?? null,'unique'=>($counts[$source['tag']."\0".($source['src'] ?? '')."\0".$text] ?? 0) === 1];
         }
         return $last;
     }
@@ -101,13 +108,19 @@ final class RichText
             if ($last !== null) {
                 if ($value === null) { continue; }
                 $saved = $last[$key] ?? null;
-                if (!$saved || !$saved['unique'] || $saved['source'] !== $field['text']) {
+                if (!$saved || ($field['src'] ?? null) !== ($saved['src'] ?? null) || !$saved['unique'] || $saved['source'] !== $field['text']) {
                     throw new RuntimeException('The formatted element has no unique retained mapping. Review the destination.');
                 }
                 $expected = $saved['text'];
-                $matches = array_filter($fields,static fn ($item)=>$item['tag'] === $field['tag'] && $item['text'] === $expected);
+                $matches = array_filter($fields,static fn ($item)=>$item['tag'] === $field['tag'] && ($item['src'] ?? null) === ($field['src'] ?? null) && $item['text'] === $expected);
                 if (count($matches) !== 1) { throw new RuntimeException('The formatted text changed or is ambiguous. Review its mapping.'); }
                 $field = reset($matches);
+            }
+            if ($field['tag'] === 'alt') {
+                if ($value !== null && (!is_string($value) || str_contains($value,'{'))) { throw new RuntimeException('Supply plain text for the image description.'); }
+                $text = htmlspecialchars($value ?? '',ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');
+                $edits[$field['offset']] = [$field['length'],empty($field['insert']) ? $text : ' alt="'.$text.'"'];
+                continue;
             }
             if ($value !== null && (!is_string($value) || trim($value) === '' || str_contains($value,'{'))) {
                 throw new RuntimeException('A formatted element needs nonempty text without Craft reference tags.');

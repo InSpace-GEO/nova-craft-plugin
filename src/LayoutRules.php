@@ -30,6 +30,9 @@ final class LayoutRules
         if ($valueType === 'url' && str_starts_with($handle,'rich:')) {
             return ['unmapped'=>'Keep existing destination','omit'=>'Remove the destination from new entries','link_url'=>'Link URL','custom'=>'Custom purpose'];
         }
+        if (preg_match('/^rich:[^:]+:alt:[0-9]+$/D',$handle)) {
+            return ['unmapped'=>'Keep existing description','omit'=>'Leave the image description empty on new entries','image_alt'=>'Image description','custom'=>'Custom purpose'];
+        }
         if ($valueType === 'rich_text') {
             return ['unmapped'=>'Keep formatted content'] + ($optional ? ['omit'=>'Omit formatted content from new entries'] : []);
         }

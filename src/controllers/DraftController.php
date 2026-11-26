@@ -140,8 +140,8 @@ final class DraftController extends Controller
                     if (isset($item['labelField'])) { $richLinkLabels[$target] = $item['labelField']; }
                     $available[$target] = true;
                     $valueTypes[$target] = $matrixTypes[$target] = $item['tag'] === 'href' ? 'url' : 'text';
-                    $rich[$target] = $item['text'];
-                    $labels[$target] = $field->name.' · '.($item['tag'] === 'href' ? 'Link URL' : strtoupper($item['tag'])).' '.$item['number'];
+                    $rich[$target] = $item['tag'] === 'alt' ? ['alt'=>$item['text'],'src'=>$item['src']] : $item['text'];
+                    $labels[$target] = $field->name.' · '.(match ($item['tag']) { 'href'=>'Link URL','alt'=>'Image description',default=>strtoupper($item['tag']) }).' '.$item['number'];
                     $richLabels[$target] = $labels[$target].' · '.mb_strimwidth($item['text'],0,64,'…');
                 }
             }
