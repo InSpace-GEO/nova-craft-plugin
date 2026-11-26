@@ -27,6 +27,11 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' || $_SERVER['REQUEST_URI'] !== '/v1/si
 $history = is_file($file) ? json_decode(file_get_contents($file),true,flags:JSON_THROW_ON_ERROR) : [];
 $history[] = $event;
 file_put_contents($file,json_encode($history,JSON_THROW_ON_ERROR));
+if ($event['kind'] === 'publication_succeeded' && is_file($file.'.denied')) {
+    unlink($file.'.denied');
+    http_response_code(403);
+    return;
+}
 if ($event['kind'] === 'publication_succeeded' && is_file($file.'.conflict')) {
     unlink($file.'.conflict');
     http_response_code(409);

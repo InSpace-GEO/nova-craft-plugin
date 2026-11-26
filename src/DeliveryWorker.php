@@ -166,9 +166,11 @@ final class DeliveryWorker
                     $job['error'] = $e instanceof ServiceReadError || ($e::class === RuntimeException::class && dirname($e->getFile()) === __DIR__)
                         ? mb_substr($e->getMessage(),0,512) : 'Delivery processing failed.';
                     unset($state['pending'][$id]);
-                    $conflict = $e instanceof ServiceReadError && in_array($e->getCode(),[409,412],true);
+                    $httpStatus = $e instanceof ServiceReadError ? $e->getCode() : null;
                     $reason = match (true) {
-                        $conflict => 'remote_identity_conflict',
+                        $httpStatus === 401 => 'authentication_required',
+                        $httpStatus === 403 => 'site_ineligible',
+                        in_array($httpStatus,[409,412],true) => 'remote_identity_conflict',
                         $job['service_due'] - $now > 86400 => 'retry_after_out_of_bounds',
                         $job['failures'] >= 8 => 'retry_limit',
                         default => null,
@@ -177,6 +179,12 @@ final class DeliveryWorker
                         $job['block_reason'] = $reason;
                         $state['blocked'][$id] = $job;
                         $completed[] = ['delivery_id'=>$id,'status'=>'blocked','reason'=>$job['block_reason']];
+                        if (in_array($httpStatus,[401,403],true)) {
+                            $state['discovery_retry'] = ['auth_status'=>$httpStatus,'generation'=>$generation];
+                            self::save($path,$state);
+                            return ['items'=>$completed,'next_cursor'=>$state['cursor'],'pending'=>count($state['pending']),
+                                'errors'=>[$id=>$job['error']]+$errors];
+                        }
                     } else {
                         $errors[$id] = $e->getMessage();
                         $state['pending'][$id] = $job;

@@ -194,6 +194,27 @@ try {
     $queue = DeliveryWorker::run($delayDirectory,$origin,$site,$page,fn ($job)=>$job['id'],$start+1);
     checkReady($queue['items'] === [$item['id']] && $queue['pending'] === 1 && $queue['retry_at'] === $start+86400);
     echo "A delay over one day required review; explicit resume preserved the neighboring 24-hour deadline.\n";
+    foreach ([401=>'authentication_required',403=>'site_ineligible'] as $status=>$reason) {
+        $deniedDirectory = $directory.'/item-denied-'.$status;
+        Connection::handle($deniedDirectory,$key,$settings+['posting_user_id'=>'test-user']);
+        $credentials = fn () => Connection::inspection($deniedDirectory,$key,['operation'=>'cliCredentials']);
+        $listing = fn ($cursor) => json_encode($cursor === null ? ['items'=>[$item,$second],'next_cursor'=>'1'] : ['items'=>[],'next_cursor'=>$cursor]);
+        $count = 0;
+        $deny = function () use (&$count,$status) { $count++; throw new ServiceReadError($status); };
+        $runDenied = fn () => DeliveryWorker::run($deniedDirectory,$origin,$site,$listing,$deny,generation:$credentials()['auth_generation']);
+        $runDenied();
+        $runDenied();
+        $state = Connection::handle($deniedDirectory,$key,[]);
+        checkReady($count === 1 && $state['discovery_auth_status'] === $status && count($state['failed_deliveries']) === 1);
+        checkReady($state['failed_deliveries'][0]['block_reason'] === $reason);
+        $saved = Connection::handle($deniedDirectory,$key,['token'=>'']+$settings);
+        checkReady($saved['resume_discovery'] && $saved['discovery_auth_status'] === null);
+        $resume = fn () => DeliveryWorker::run($deniedDirectory,$origin,$site,$listing,fn ($job)=>$job['id'],generation:$credentials()['auth_generation']);
+        checkReady($resume()['items'] === [$second['id']]);
+        Connection::handle($deniedDirectory,$key,$manual);
+        checkReady($resume()['items'] === [$item['id']]);
+    }
+    echo "Item-level access denial stopped the batch and retained other work through connection recovery.\n";
     echo "Ready authentication, disabled intake, durable retry, concurrent wake and idle discovery passed\n";
 } finally {
     $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($directory,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::CHILD_FIRST);

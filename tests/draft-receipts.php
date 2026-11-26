@@ -359,11 +359,14 @@ try {
     touch($historyFile.'.conflict');
     try { $apply($conflict); throw new LogicException('Accepted a conflicting receipt.'); }
     catch (\InSpace\NovaCraft\ServiceReadError $e) { if ($e->getCode() !== 409) { throw $e; } }
+    touch($historyFile.'.denied');
+    try { $apply($conflict); throw new LogicException('Accepted a denied receipt.'); }
+    catch (\InSpace\NovaCraft\ServiceReadError $e) { if ($e->getCode() !== 403) { throw $e; } }
     $confirmedId = $apply($conflict);
     $history = json_decode(file_get_contents($historyFile),true,flags:JSON_THROW_ON_ERROR);
     $events = array_values(array_filter($history,fn ($event)=>$event['delivery_id'] === $conflict['id']));
-    if (array_column($events,'kind') !== ['received_complete','publication_succeeded','publication_succeeded']
-        || $events[1] !== $events[2] || (string)$confirmedId !== $events[1]['publication']['native']['id']) {
+    if (array_column($events,'kind') !== ['received_complete','publication_succeeded','publication_succeeded','publication_succeeded']
+        || $events[1] !== $events[2] || $events[2] !== $events[3] || (string)$confirmedId !== $events[1]['publication']['native']['id']) {
         throw new RuntimeException('Resolving the receipt conflict changed the saved native identity or receipt.');
     }
     echo "A conflict after the native save retained the same page and receipt on resume.\n";

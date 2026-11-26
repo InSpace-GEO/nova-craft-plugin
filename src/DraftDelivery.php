@@ -122,7 +122,7 @@ final class DraftDelivery
             self::store($path,$job);
             throw new ServiceReadError(410);
         }
-        if (in_array($status,[409,412],true)) { throw new ServiceReadError($status); }
+        if (in_array($status,[401,403,409,412],true)) { throw new ServiceReadError($status); }
         if (in_array($status,[429,503],true) && $retryAfter !== '') {
             throw new ServiceReadError($status,$retryAfter);
         }
