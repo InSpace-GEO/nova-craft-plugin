@@ -54,7 +54,7 @@ final class DeliveryWorker
     }
 
     /** Persist a whole discovery page before processing any item. The admin history uses a separate cursor. */
-    public static function run(string $directory, string $origin, string $site, callable $discover, callable $deliver, ?int $now = null, string $generation = ''): array
+    public static function run(string $directory, string $origin, string $site, callable $discover, callable $deliver, ?int $now = null, string $generation = '', ?string $wake = null): array
     {
         $now ??= time();
         $root = self::queueDirectory($directory,$origin,$site);
@@ -79,7 +79,7 @@ final class DeliveryWorker
             }
             if (($state['discovery_retry']['due'] ?? 0) > $now) {
                 $errors['discovery'] = 'Waiting to retry delivery discovery.';
-            } else {
+            } elseif ($wake === null || ($state['discovered_wake'] ?? null) !== $wake || isset($state['discovery_retry'])) {
                 try {
                     $page = DeliveryPage::parse($discover($state['cursor']),$state['cursor']);
                 } catch (Throwable $e) {
@@ -104,11 +104,14 @@ final class DeliveryWorker
                         || $previous['source_sha256'] !== $item['source_sha256'])) {
                         throw new RuntimeException('A queued delivery changed discovery identity.');
                     }
-                    // A later discovery sequence can reissue the same delivery with a new service attempt.
+                    // Reissued work may start a new attempt, but discovery cannot cancel an outstanding Retry-After.
+                    $queued = $state['pending'][$id] ?? [];
+                    if (($queued['service_due'] ?? $queued['due'] ?? 0) > $now) { continue; }
                     $state['pending'][$id] = ['item'=>$item,'failures'=>0,'due'=>0];
                 }
                 $state['cursor'] = $page['next_cursor'];
-                if ($page['items'] || isset($state['discovery_retry'])) {
+                if (!$page['items'] && $wake !== null) { $state['discovered_wake'] = $wake; }
+                if ($page['items'] || $wake !== null || isset($state['discovery_retry'])) {
                     unset($state['discovery_retry']);
                     self::save($path,$state);
                 }
@@ -137,7 +140,7 @@ final class DeliveryWorker
             }
             // A failed item has its own retry deadline. Keep scanning later discovery pages
             // and processing already-due items without waiting for that deadline.
-            $moreWork = isset($page) && ($page['items'] !== [] || $processed > 10);
+            $moreWork = !empty($page['items']) || $processed > 10;
             return ['items'=>$completed,'next_cursor'=>$state['cursor'],'pending'=>count($state['pending']),'errors'=>$errors,'more_work'=>$moreWork];
         } finally {
             flock($lock,LOCK_UN);

@@ -47,7 +47,7 @@ try {
         $cursors[] = $cursor;
         $page = match ($cursor) {
             null => ['items'=>[$item],'next_cursor'=>'1'],
-            '1' => ['items'=>[$second],'next_cursor'=>'2'],
+            '1' => ['items'=>[$item,$second],'next_cursor'=>'2'],
             '2' => ['items'=>[],'next_cursor'=>'2'],
         };
         return json_encode($page,JSON_THROW_ON_ERROR);
@@ -57,14 +57,19 @@ try {
         if ($job === $item && count($writes) === 1) { throw new ServiceReadError(503,'90'); }
         return $job['id'];
     };
-    $run = fn ($time) => DeliveryWorker::run($directory,$origin,$site,$discover,$deliver,$time);
+    $run = fn ($time,$wake) => DeliveryWorker::run($directory,$origin,$site,$discover,$deliver,$time,wake:$wake);
     checkReady($notify($body) === 202);
-    $result = ReadyWake::drain($path,fn () => $run(1000));
+    $result = ReadyWake::drain($path,fn ($wake) => $run(1000,$wake));
     checkReady($cursors === [null,'1','2'] && $writes === [$item['id'],$second['id']] && ReadyWake::pending($path));
     checkReady($result['pending'] === 1 && $result['errors'][$item['id']] === 'Posting-service returned HTTP 503.');
-    ReadyWake::drain($path,fn () => $run(1030));
+    ReadyWake::drain($path,fn ($wake) => $run(1030,$wake));
+    checkReady($cursors === [null,'1','2']);
+    checkReady($notify($body) === 202);
+    ReadyWake::drain($path,fn ($wake) => $run(1050,$wake));
+    checkReady($cursors === [null,'1','2','2']);
     checkReady(count($writes) === 2 && ReadyWake::pending($path));
-    ReadyWake::drain($path,fn () => $run(1090));
+    ReadyWake::drain($path,fn ($wake) => $run(1090,$wake));
+    checkReady($cursors === [null,'1','2','2']);
     checkReady($writes === [$item['id'],$second['id'],$item['id']] && !ReadyWake::pending($path));
     echo "One signed wake processed the next discovery page while an earlier item waited for retry.\n";
     $attempts = 0;

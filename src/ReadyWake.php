@@ -51,7 +51,7 @@ final class ReadyWake
             $errors = [];
             while (self::pending($path)) {
                 $generation = file_get_contents($path);
-                $result = $run();
+                $result = $run($generation);
                 $errors = ($result['errors'] ?? []) + $errors;
                 if (!empty($result['more_work'])) { continue; }
                 if (!empty($result['busy']) || !empty($result['errors']) || !empty($result['pending'])) { break; }
