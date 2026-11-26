@@ -115,8 +115,15 @@ try {
     if ($cursor !== null && !\InSpace\NovaCraft\DeliveryPage::decimalId($cursor)) {
         throw new RuntimeException('Invalid NOVA_DISCOVERY_CURSOR.');
     }
-    $discover = static function (?string $cursor) use ($path,$token,$worker): string {
-        return readService($path.'?limit='.($worker ? 10 : 100).($cursor === null ? '' : '&cursor='.rawurlencode($cursor)),$token)[0];
+    $discover = static function (?string $cursor) use ($path,$token,$worker,$record): string {
+        try {
+            return readService($path.'?limit='.($worker ? 10 : 100).($cursor === null ? '' : '&cursor='.rawurlencode($cursor)),$token)[0];
+        } catch (\InSpace\NovaCraft\ServiceReadError $error) {
+            if ($worker && $record && in_array($error->getCode(),[401,403],true)) {
+                $record('Delivery discovery access denied (HTTP '.$error->getCode().')');
+            }
+            throw $error;
+        }
     };
     $directory ??= null;
     $key ??= null;
