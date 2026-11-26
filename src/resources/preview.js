@@ -474,6 +474,48 @@ function setupRules(form) {
   };
 }
 
+function preparePreviewContent(doc) {
+  const main = doc.querySelector('main, [role="main"]');
+  if (!main) return;
+  const excluded = 'nav,footer,[role="navigation"],[role="dialog"],[hidden],[aria-hidden="true"]';
+  function imageUrl(raw) {
+    if (!raw?.trim()) return '';
+    try {
+      const url = new URL(raw,doc.baseURI);
+      if (url.username || url.password) return '';
+      if (url.protocol === 'https:' || (url.protocol === 'http:' && url.origin === location.origin)) return url.href;
+      return /^data:image\/(?:png|jpeg|gif|webp|avif);base64,/i.test(raw) ? raw : '';
+    } catch { return ''; }
+  }
+  for (const details of main.querySelectorAll('details')) {
+    if (details.closest(excluded)) continue;
+    // A shared name otherwise closes the previous panel as each one opens.
+    details.removeAttribute('name');
+    details.open = true;
+    const summary = details.querySelector(':scope > summary[aria-expanded]');
+    if (summary) summary.setAttribute('aria-expanded','true');
+  }
+  for (const node of main.querySelectorAll('picture > source, img')) {
+    if (node.closest(excluded)) continue;
+    const rawSet = node.dataset.srcset || node.dataset.lazySrcset;
+    let hasSet = false;
+    if (rawSet) {
+      const candidates = rawSet.split(',').map(item => item.trim().split(/\s+/));
+      if (candidates.every(([src,size,...rest]) => imageUrl(src) && !rest.length && (!size || /^(?:[1-9]\d*w|(?:\d+(?:\.\d+)?|\.\d+)x)$/.test(size)))) {
+        node.srcset = rawSet;
+        hasSet = true;
+      }
+    }
+    if (node.localName !== 'img') continue;
+    const src = imageUrl(node.dataset.src) || imageUrl(node.dataset.lazySrc);
+    if (src) {
+      if (!hasSet && /^data:image\//i.test(node.getAttribute('srcset') || '')) node.removeAttribute('srcset');
+      node.src = src;
+    }
+    if (src || hasSet || node.loading === 'lazy') node.loading = 'eager';
+  }
+}
+
 function setup(form) {
   setupRules(form);
   const entry = form.querySelector('[name="entryId"], [name="entry"], [name="page_id"]');
@@ -653,6 +695,7 @@ function setup(form) {
     loading = false;
     const doc = frame.contentDocument;
     if (doc) {
+      preparePreviewContent(doc);
       // Keep selection events bubbling to the field picker while suppressing default navigation anywhere in the frame.
       doc.addEventListener('click', event => {
         if (event.target.closest?.('a[href],area[href]')) event.preventDefault();
