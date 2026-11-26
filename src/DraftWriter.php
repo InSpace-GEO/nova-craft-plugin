@@ -13,16 +13,38 @@ final class DraftWriter
 {
     public static function captureExample(Entry $entry): ?array
     {
+        $fields = self::captureFields($entry);
+        return $fields === null ? null : ['title'=>$entry->title,'authors'=>$entry->getAuthorIds(),'fields'=>$fields];
+    }
+
+    private static function captureFields(Entry $entry): ?array
+    {
         $fields = [];
         foreach ($entry->getFieldLayout()->getCustomFields() as $field) {
-            // Other field types may own nested elements or external data that only native duplication preserves.
-            if (!in_array($field::class,[\craft\fields\PlainText::class,\craft\fields\Link::class,
-                \craft\fields\Number::class,\craft\fields\Lightswitch::class,\craft\fields\Email::class],true)) { return null; }
-            $value = $entry->getFieldValue($field->handle);
+            if ($field::class === \craft\fields\Matrix::class) {
+                $blocks = [];
+                foreach (Entry::find()->owner($entry)->fieldId($field->id)->siteId($entry->siteId)->status(null)->all() as $block) {
+                    if ($block->primaryOwnerId != $entry->id || ($block->enabled && !$block->getEnabledForSite())
+                        || $block->expiryDate || $block->postDate > \craft\helpers\DateTimeHelper::now() || $block->getIsDraft()) {
+                        return null;
+                    }
+                    $children = self::captureFields($block);
+                    if ($children === null) { return null; }
+                    $blocks[] = ['typeUid'=>$block->getType()->uid,'title'=>$block->getType()->hasTitleField ? $block->title : null,
+                        'slug'=>$block->getType()->showSlugField ? $block->slug : null,
+                        'enabled'=>$block->enabled,'collapsed'=>$block->collapsed,'fields'=>$children];
+                }
+                $value = $blocks;
+            } else {
+                if (!in_array($field::class,[\craft\fields\PlainText::class,\craft\fields\Link::class,
+                    \craft\fields\Number::class,\craft\fields\Lightswitch::class,\craft\fields\Email::class],true)) { return null; }
+                $value = $entry->getFieldValue($field->handle);
+                if ($field instanceof \craft\fields\Link) { $value = $value?->serialize(); }
+            }
             $fields[$field->handle] = ['uid'=>$field->uid,'instance'=>$field->layoutElement->uid,'type'=>$field::class,
-                'value'=>$field instanceof \craft\fields\Link ? $value?->serialize() : $value];
+                'value'=>$value];
         }
-        return ['title'=>$entry->title,'authors'=>$entry->getAuthorIds(),'fields'=>$fields];
+        return $fields;
     }
 
     private static function restoreExample(array $capture, int $siteId, int $sectionId, int $typeId): Entry
@@ -32,7 +54,14 @@ final class DraftWriter
             throw new RuntimeException('The captured entry type is unavailable in this section.');
         }
         $entry = new Entry(['siteId'=>$siteId,'sectionId'=>$sectionId,'typeId'=>$typeId,'title'=>$capture['title'],'authorIds'=>$capture['authors']]);
-        foreach ($capture['fields'] as $handle=>$saved) {
+        $entry->setFieldValues(self::restoreFields($entry,$capture['fields']));
+        return $entry;
+    }
+
+    private static function restoreFields(Entry $entry,array $capture): array
+    {
+        $values = [];
+        foreach ($capture as $handle=>$saved) {
             $field = $entry->getFieldLayout()->getFieldByHandle($handle);
             if (!$field || $field->uid !== $saved['uid'] || $field::class !== $saved['type']
                 || (isset($saved['instance']) && $saved['instance'] !== $field->layoutElement->uid)) {
@@ -44,9 +73,22 @@ final class DraftWriter
                     || ($field->max !== null && $value > $field->max) || round($value,$field->decimals) != $value)) {
                 throw new RuntimeException('A captured number no longer fits its Craft field. Review the layout and sync again.');
             }
-            $entry->setFieldValue($handle,$value);
+            if ($field instanceof \craft\fields\Matrix) {
+                $types = array_column($field->getEntryTypes(),null,'uid');
+                $blocks = [];
+                foreach ($value as $index=>$block) {
+                    $type = $types[$block['typeUid']] ?? null;
+                    if (!$type) { throw new RuntimeException('A captured Matrix entry type changed. Review the layout and sync again.'); }
+                    $child = new Entry(['siteId'=>$entry->siteId,'typeId'=>$type->id,'fieldId'=>$field->id]);
+                    $child->setOwner($entry);
+                    $blocks['new'.($index+1)] = ['type'=>$type->handle,'fields'=>self::restoreFields($child,$block['fields'])]
+                        + array_intersect_key($block,array_flip(['title','slug','enabled','collapsed']));
+                }
+                $value = $blocks;
+            }
+            $values[$handle] = $value;
         }
-        return $entry;
+        return $values;
     }
 
     private static function store(string $path, array $record): void
@@ -189,7 +231,8 @@ final class DraftWriter
                 throw new RuntimeException('The destination URL is already in use.');
             }
             self::store($path,$record);
-            $draft = Craft::$app->getDb()->transaction(function () use ($elements,$example,$attributes,$record,$uri,$actor,$captured,$publish,$url) {
+            $matrixFields = array_filter($plan['example']['fields'] ?? [],static fn ($field)=>$field['type'] === \craft\fields\Matrix::class);
+            $draft = Craft::$app->getDb()->transaction(function () use ($elements,$example,$attributes,$record,$uri,$actor,$captured,$publish,$url,$matrixFields) {
                 if ($captured) {
                     $draft = $example;
                     Craft::configure($draft,$attributes+['uid'=>$record['uid']]);
@@ -219,6 +262,15 @@ final class DraftWriter
                     if ($draft->uid !== $record['uid']) { throw new RuntimeException('Craft changed the published entry identity.'); }
                     if (rtrim((string)$draft->getUrl(),'/') !== $url) {
                         throw new RuntimeException('Craft could not publish the entry at the requested URL.');
+                    }
+                }
+                if ($matrixFields) {
+                    $stored = self::captureFields($draft);
+                    foreach ($matrixFields as $handle=>$field) {
+                        if (json_encode(TemplateSync::canonical($stored[$handle] ?? null),JSON_THROW_ON_ERROR)
+                            !== json_encode(TemplateSync::canonical($field),JSON_THROW_ON_ERROR)) {
+                            throw new RuntimeException('Craft did not retain the synchronized Matrix content.');
+                        }
                     }
                 }
                 return $draft;

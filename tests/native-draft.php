@@ -22,6 +22,41 @@ $delivery = ['id'=>'00000000-0000-4000-8000-000000000001','site_id'=>'00000000-0
 $plan = ['scope'=>[$site->id,$example->sectionId,$example->typeId,$example->id],
     'values'=>['title'=>'Local review','bodyHeading'=>'Lokale inspectie','demoBody'=>'0','adviceLink'=>'https://example.org/review'],'url_fields'=>['adviceLink'],'omit_on_create'=>['editorNote']];
 try {
+    $material = Entry::find()->section('materiaalnotities')->slug('geolied-eiken')->one();
+    $capture = $material ? DraftWriter::captureExample($material) : null;
+    if (count($capture['fields']['materiaalstappen']['value'] ?? []) !== 2) { throw new RuntimeException('Install the local Matrix fixture.'); }
+    $matrixPlan = ['scope'=>[$site->id,$material->sectionId,$material->typeId,0],
+        'example'=>$capture,'values'=>['title'=>'Materiaaltest'],'omit_on_create'=>[]];
+    $matrixPlan['example']['fields']['materiaalstappen']['value'][] = ['enabled'=>false,'title'=>'Verborgen materiaalstap']+$capture['fields']['materiaalstappen']['value'][0];
+    $matrixUrl = 'http://localhost:18751/materiaalnotities/'.$slug;
+    $matrixDelivery = ['url'=>$matrixUrl,'publication_status'=>'publish']+$delivery;
+    $matrixDraftId = DraftWriter::create($dir,['url'=>$matrixUrl.'-draft']+$delivery,$matrixPlan,(string)$actor->id);
+    $matrixDraft = Entry::find()->id($matrixDraftId)->drafts(null)->status(null)->one();
+    if (!$matrixDraft->getIsUnpublishedDraft() || $matrixDraft->materiaalstappen->status(null)->count() != 3) {
+        throw new RuntimeException('The native draft lost its disabled Matrix block.');
+    }
+    $matrixId = DraftWriter::create($dir,$matrixDelivery,$matrixPlan,(string)$actor->id,true);
+    $matrixPage = Entry::find()->id($matrixId)->siteId($site->id)->one();
+    $blocks = $matrixPage->materiaalstappen->all();
+    if (array_column($blocks,'title') !== ['Controleer het licht','Vergelijk de afwerking']
+        || array_column($blocks,'demoBody') !== ['Bekijk het materiaal bij daglicht.','Leg de stalen naast elkaar.']
+        || array_intersect(array_column($blocks,'id'),$material->materiaalstappen->ids())
+        || count(array_unique(array_column($blocks,'primaryOwnerId'))) !== 1 || $blocks[0]->primaryOwnerId != $matrixId) {
+        throw new RuntimeException('Matrix publication lost block order, text or independent native ownership.');
+    }
+    $guest = file_get_contents('http://127.0.0.1/materiaalnotities/'.$slug,false,stream_context_create(['http'=>['header'=>"Host: localhost:18751\r\n"]]));
+    if (!str_contains($guest,'<p>Leg de stalen naast elkaar.</p>') || str_contains($guest,'Verborgen materiaalstap')) {
+        throw new RuntimeException('Matrix storefront visibility did not match the synchronized design.');
+    }
+    $blocks[1]->setFieldValue('demoBody','Bewaar deze redactionele correctie.');
+    if (!Craft::$app->getElements()->saveElement($blocks[1])) { throw new RuntimeException('Could not save the local editorial change.'); }
+    $matrixUpdate = ['id'=>'00000000-0000-4000-8000-000000000010','version_number'=>2,'content_item_version_id'=>'102',
+        'source_sha256'=>str_repeat('d',64)]+$matrixDelivery;
+    DraftWriter::create($dir,$matrixUpdate,['values'=>['title'=>'Materiaaltest bijgewerkt']]+$matrixPlan,(string)$actor->id,true,true);
+    if (Entry::find()->id($blocks[1]->id)->one()->demoBody !== 'Bewaar deze redactionele correctie.') {
+        throw new RuntimeException('Updating the parent overwrote an editorial Matrix change.');
+    }
+    echo "Frozen Matrix entries retained their order, content and independent ownership on the public site.\n";
     $id = DraftWriter::create($dir,$delivery,$plan,(string)$actor->id);
     $draft = Entry::find()->id($id)->siteId($site->id)->drafts(null)->status(null)->one();
     if (!$draft || !$draft->getIsUnpublishedDraft() || $draft->uri !== $uri || $draft->title !== 'Local review'
@@ -135,6 +170,12 @@ try {
     }
     echo "Verified independent handles, identity drift rejection and published output for repeated Craft field instances.\n";
 } finally {
+    if (isset($matrixDraft) && $matrixDraft && $matrixDraft->getIsUnpublishedDraft() && $matrixDraft->slug === $slug.'-draft') {
+        Craft::$app->getElements()->deleteElement($matrixDraft);
+    }
+    if (isset($matrixPage) && $matrixPage && $matrixPage->slug === $slug && $matrixPage->sectionId === $material->sectionId) {
+        Craft::$app->getElements()->deleteElement($matrixPage);
+    }
     if (isset($instance) && $instance->slug === $slug && $instance->sectionId === $measurement->sectionId) { Craft::$app->getElements()->deleteElement($instance); }
     if (isset($live) && $live && $live->slug === $slug.'-live') { Craft::$app->getElements()->deleteElement($live); }
     if (isset($frozen) && $frozen && $frozen->getIsUnpublishedDraft() && $frozen->slug === $slug.'-frozen') {

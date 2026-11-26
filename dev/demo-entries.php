@@ -35,6 +35,23 @@ foreach ($fixtures as $fixture) {
         'measureContact'=>[\craft\fields\Link::class,['name'=>'Afspraak per e-mail','types'=>['email'],'showLabelField'=>true],
             ['type'=>'email','value'=>'mailto:meten@example.test?subject=Inmeten','label'=>'Vraag een meetafspraak aan']],
     ] : [];
+    if ($fixture['slug'] === 'materiaalnotities') {
+        $blockType = $entries->getEntryTypeByHandle('novaMateriaalstap');
+        if (!$blockType) {
+            $blockType = new EntryType(['name'=>'Materiaalstap','handle'=>'novaMateriaalstap']);
+            $blockLayout = $blockType->getFieldLayout();
+            $blockTab = new FieldLayoutTab(['name'=>'Inhoud']);
+            $blockTab->setLayout($blockLayout);
+            $blockTab->setElements([new TitleField(),new CustomField($fields->getFieldByHandle('demoBody'))]);
+            $blockLayout->setTabs([$blockTab]);
+            $blockType->setFieldLayout($blockLayout);
+            if (!$entries->saveEntryType($blockType)) { throw new RuntimeException(json_encode($blockType->getErrors())); }
+        }
+        $specs['materiaalstappen'] = [\craft\fields\Matrix::class,['name'=>'Materiaalstappen','entryTypes'=>[$blockType]],[
+            'new1'=>['type'=>'novaMateriaalstap','title'=>'Controleer het licht','fields'=>['demoBody'=>'Bekijk het materiaal bij daglicht.']],
+            'new2'=>['type'=>'novaMateriaalstap','title'=>'Vergelijk de afwerking','fields'=>['demoBody'=>'Leg de stalen naast elkaar.']],
+        ]];
+    }
     $newSpecs = array_filter($specs,fn ($handle)=>!$type->id || !$type->getFieldLayout()->getFieldByHandle($handle),ARRAY_FILTER_USE_KEY);
     $exampleLink = ['type'=>'url','value'=>'http://localhost:18751/zonadvies/rolluiken','label'=>'Bekijk het advies',
         'target'=>'_blank','rel'=>'noopener','urlSuffix'=>'#advies'];

@@ -16,7 +16,7 @@ final class TemplateSync
         } finally { if ($tmp && is_file($tmp)) { unlink($tmp); } }
     }
 
-    private static function canonical(mixed $value): mixed
+    public static function canonical(mixed $value): mixed
     {
         if (!is_array($value)) { return $value; }
         if (!array_is_list($value)) { ksort($value, SORT_STRING); }
