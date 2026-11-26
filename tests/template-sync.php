@@ -61,7 +61,21 @@ try {
     $strict['configuration']['fields'][0]['required'] = true;
     checked($resolve($strict)['values'] === ['intro'=>'0']);
     try { $resolve(['content'=>[]]+$strict); throw new LogicException('Omitted required input was accepted'); }
-    catch (RuntimeException $e) { checked(str_contains($e->getMessage(),'required delivery value')); }
+    catch (RuntimeException $e) { checked($e->getMessage() === 'A required delivery value is missing for "intro" in template revision 2.'); }
+    $incomplete = $strict;
+    $incomplete['configuration']['fields'] = [];
+    try { $resolve($incomplete); throw new LogicException('Incomplete configuration was accepted'); }
+    catch (RuntimeException $e) { checked($e->getMessage() === 'The delivery configuration is missing field "intro" from template revision 2.'); }
+    $changed = $strict;
+    $changed['configuration']['fields'][0]['label'] = 'Incoming label';
+    try { $resolve($changed); throw new LogicException('Changed field label was accepted'); }
+    catch (RuntimeException $e) { checked($e->getMessage() === 'Field "intro" differs from template revision 2 (setting "label").'); }
+    require_once __DIR__.'/../src/DeliveryPage.php';
+    $item = ['id'=>'00000000-0000-4000-8000-000000000010','content_item_version_id'=>'1','source_sha256'=>str_repeat('a',64),'created_at'=>'2026-01-01T00:00:00Z'];
+    \InSpace\NovaCraft\DeliveryWorker::run($dir,$credentials['base_url'],$credentials['site_id'],
+        fn ()=>json_encode(['items'=>[$item],'next_cursor'=>'1']),fn ()=>$resolve($changed));
+    $failure = Connection::handle($dir,$key,[])['failed_deliveries'][0];
+    checked($failure['id'] === $item['id'] && $failure['error'] === 'Field "intro" differs from template revision 2 (setting "label").');
     checked(count(glob("$dir/templates/*/".$first['template_id']."-*.json")) === 2);
     $link = 'adviceLink';
     $available = ['intro'=>true,$link=>true];
@@ -95,7 +109,7 @@ try {
     catch (RuntimeException $e) { checked(str_contains($e->getMessage(),'Invalid value')); }
     $urlDelivery['content'][$urlId] = 'javascript:void(0)';
     try { $resolve($urlDelivery); throw new LogicException('Unsafe URL accepted'); }
-    catch (RuntimeException $e) { checked(str_contains($e->getMessage(),'Invalid value')); }
+    catch (RuntimeException $e) { checked($e->getMessage() === sprintf('Invalid value for "%s" in template revision %d. Expected url.',$link,$latest['template_revision'])); }
     $replacement = ['demo','second-example'];
     $newProjection = ['source'=>$replacement,'revision'=>$urlProjection['revision']+1]+$urlProjection;
     $newDefault = Connection::syncLayout($dir,$key,$replacement,$newProjection);
