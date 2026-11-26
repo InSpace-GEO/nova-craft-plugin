@@ -104,6 +104,7 @@ final class TemplateSync
                     throw new RuntimeException('The remote template changed. Review it before synchronizing.');
                 }
             } elseif (!$matches || ($local['omissions'] ?? []) !== $projection['omissions']
+                || self::canonical($local['instances'] ?? []) !== self::canonical($projection['instances'] ?? [])
                 || ($local['example_hash'] ?? null) !== $exampleHash
                 || (isset($projection['design']) && ($local['source'] ?? null) !== $scope)) {
                 self::store($file, array_merge($local, ['pending'=>$projection]));
@@ -119,13 +120,14 @@ final class TemplateSync
         $id = $remote['id'];
         $authority = ['scope'=>$scope,'type'=>$type,'template'=>$input,'targets'=>$projection['targets'],'omissions'=>$projection['omissions']];
         if (isset($projection['example'])) { $authority['example'] = $projection['example']; }
+        if (isset($projection['instances'])) { $authority['instances'] = $projection['instances']; }
         $frozen = "$dir/$id-".$remote['revision'].'.json';
         if (is_file($frozen)) {
             if (self::canonical(json_decode(file_get_contents($frozen),true,flags:JSON_THROW_ON_ERROR)) !== self::canonical($authority)) {
                 throw new RuntimeException('This remote revision already identifies a different native layout.');
             }
         } else { self::store($frozen, $authority); }
-        self::store($file, ['id'=>$id,'revision'=>$remote['revision'],'layout_revision'=>$projection['revision'],'omissions'=>$projection['omissions'],'source'=>$scope,'example_hash'=>$exampleHash]);
+        self::store($file, ['id'=>$id,'revision'=>$remote['revision'],'layout_revision'=>$projection['revision'],'omissions'=>$projection['omissions'],'source'=>$scope,'example_hash'=>$exampleHash,'instances'=>$projection['instances'] ?? []]);
         if ($selected === null) {
             $settings['defaults'][$type] = $id;
             $change = ['defaults'=>$settings['defaults']];

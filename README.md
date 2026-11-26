@@ -18,6 +18,8 @@ With saved credentials, run the delivery inspector with `--plan` to resolve each
 
 ## Guided layout editor
 
+Craft can use the same field twice with different handles and labels. Each instance appears separately in the field picker. Sync records the layout instance for each mapped or omitted custom field. If that handle later points to a different instance, the delivery asks for a layout review. Revisions synchronized before instance tracking keep their original behavior. The local **Inmeetadvies → Twee ramen inmeten** example has two headings backed by the same Plain Text field.
+
 For layouts composed of Craft Plain Text and Link fields, sync captures the title, field values and Link settings in private revision storage. Later edits or deletion of the example leave that revision usable. Sync again to capture edits. For other field types, including Matrix, Craft continues to duplicate the live example so it can preserve native field ownership. The editor flags this dependency after sync. Revisions saved before example capture also use the live entry.
 
 New layouts share their field rules across examples of the same destination and NOVA content type. When you choose another example in step 2, saving asks you to confirm the change. Syncing that revision keeps the posting-service template ID. Deliveries for an earlier revision still refer to its original example. Layouts saved before this change keep their example-specific history.

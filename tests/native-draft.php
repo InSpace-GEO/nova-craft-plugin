@@ -99,7 +99,30 @@ try {
         throw new RuntimeException('Publishing from a live example did not create a live canonical entry.');
     }
     echo "Craft native draft, field preservation, omission, actor, replay, URL collision and guest visibility passed\n";
+    $measurement = Entry::find()->section('inmeetadvies')->slug('twee-ramen')->one();
+    $capture = DraftWriter::captureExample($measurement);
+    $downstairs = $capture['fields']['bodyHeading'];
+    $upstairs = $capture['fields']['upstairsHeading'];
+    if ($downstairs['uid'] !== $upstairs['uid'] || $downstairs['instance'] === $upstairs['instance']) {
+        throw new RuntimeException('Expected two independent layout instances of the same Craft field.');
+    }
+    $instancePlan = ['scope'=>[$site->id,$measurement->sectionId,$measurement->typeId,$measurement->id],
+        'values'=>['upstairsHeading'=>'Eerste verdieping'],'omit_on_create'=>[],
+        'instances'=>['upstairsHeading'=>$upstairs['instance']]];
+    $instanceDelivery = ['url'=>rtrim($site->getBaseUrl(),'/').'/inmeetadvies/'.$slug,'publication_status'=>'publish']+$delivery;
+    $swapped = ['instances'=>['upstairsHeading'=>$downstairs['instance']]]+$instancePlan;
+    try { DraftWriter::create($dir,$instanceDelivery,$swapped,(string)$actor->id,true); throw new LogicException('Accepted a different field instance.'); }
+    catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'field instance changed')) { throw $e; } }
+    $instanceId = DraftWriter::create($dir,$instanceDelivery,['example'=>$capture]+$instancePlan,(string)$actor->id,true);
+    $instance = Entry::find()->id($instanceId)->siteId($site->id)->one();
+    $html = file_get_contents('http://127.0.0.1/'.$instance->uri,false,stream_context_create(['http'=>['header'=>"Host: localhost:18751\r\n",'follow_location'=>0]]));
+    if (!str_contains($html,'<h2>Benedenraam</h2>') || !str_contains($html,'<h2>Eerste verdieping</h2>')
+        || $instance->upstairsHeading !== 'Eerste verdieping' || $measurement->upstairsHeading !== 'Bovenraam') {
+        throw new RuntimeException('Publication changed the wrong instance of the shared field.');
+    }
+    echo "Verified independent handles, identity drift rejection and published output for repeated Craft field instances.\n";
 } finally {
+    if (isset($instance) && $instance->slug === $slug && $instance->sectionId === $measurement->sectionId) { Craft::$app->getElements()->deleteElement($instance); }
     if (isset($live) && $live && $live->slug === $slug.'-live') { Craft::$app->getElements()->deleteElement($live); }
     if (isset($frozen) && $frozen && $frozen->getIsUnpublishedDraft() && $frozen->slug === $slug.'-frozen') {
         Craft::$app->getElements()->deleteElement($frozen);

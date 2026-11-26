@@ -81,6 +81,11 @@ final class DraftController extends Controller
                 if ((string)$projection['revision'] !== ($input['revision'] ?? null)) { throw new \RuntimeException('Reload the newer saved layout.'); }
                 $capture = \InSpace\NovaCraft\DraftWriter::captureExample($entry);
                 if ($capture !== null) { $projection['example'] = $capture; }
+                foreach (array_unique(array_merge(array_values($projection['targets']),$projection['omissions'])) as $target) {
+                    if ($target !== 'title') {
+                        $projection['instances'][$target] = $entry->getFieldLayout()->getFieldByHandle($target)->layoutElement->uid;
+                    }
+                }
                 return $this->asJson(\InSpace\NovaCraft\Connection::syncLayout($directory,$key,$scope,$projection) + ['exampleCaptured'=>$capture !== null]);
             }
             $layout = \InSpace\NovaCraft\Connection::layout($directory,$key,$scope,$handle,$input,$available,$valueTypes);

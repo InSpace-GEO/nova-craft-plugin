@@ -100,6 +100,15 @@ try {
     $urlDelivery['configuration']['revision'] = $changed['template_revision'];
     checked($resolve($urlDelivery)['example']['content'] === 'Changed private example');
     checked(!str_contains(file_get_contents($file),'private example'));
+    unset($newProjection['example']);
+    $newProjection['instances'] = [$link=>'previous-instance'];
+    $bound = Connection::syncLayout($dir,$key,$replacement,$newProjection);
+    $urlDelivery['configuration']['revision'] = $bound['template_revision'];
+    $newProjection['instances'][$link] = 'replacement-instance';
+    $rebound = Connection::syncLayout($dir,$key,$replacement,$newProjection);
+    checked($rebound['template_revision'] === $bound['template_revision']+1 && $resolve($urlDelivery)['instances'][$link] === 'previous-instance');
+    $urlDelivery['configuration']['revision'] = $rebound['template_revision'];
+    checked($resolve($urlDelivery)['instances'][$link] === 'replacement-instance' && !str_contains(file_get_contents($file),'replacement-instance'));
     $state = json_decode(file_get_contents($file),true);
     $state['template']['revision']++;
     file_put_contents($file,json_encode($state));

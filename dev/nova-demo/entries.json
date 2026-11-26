@@ -85,5 +85,15 @@
       "bodyHeading": "Achtergrond",
       "asideHeading": "Advies"
     }
+  },
+  {
+    "slug": "inmeetadvies",
+    "title": "Inmeetadvies",
+    "type": "novaInmeetadvies",
+    "entries": [{
+      "slug": "twee-ramen",
+      "values": ["Twee ramen inmeten", "Meet beide raamopeningen afzonderlijk.", "Gebruik een metalen rolmaat.", "Noteer de kleinste maat."]
+    }],
+    "headings": {"bodyHeading": "Benedenraam", "asideHeading": "Controle", "upstairsHeading": "Bovenraam"}
   }
 ]

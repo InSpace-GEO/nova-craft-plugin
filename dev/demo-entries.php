@@ -51,6 +51,9 @@ foreach ($fixtures as $fixture) {
             if (!$link->id && !$fields->saveField($link)) { throw new RuntimeException(json_encode($link->getErrors())); }
             $elements[] = new CustomField($link);
         }
+        if ($fixture['slug'] === 'inmeetadvies' && !$layout->getFieldByHandle('upstairsHeading')) {
+            $elements[] = new CustomField($fields->getFieldByHandle('bodyHeading'),['handle'=>'upstairsHeading','label'=>'Kop bovenverdieping']);
+        }
         $tab->setElements($elements);
         $layout->setTabs($tabs ?: [$tab]);
         if (!$entries->saveEntryType($type)) {

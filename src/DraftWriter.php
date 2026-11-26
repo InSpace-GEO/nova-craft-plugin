@@ -18,7 +18,7 @@ final class DraftWriter
             // Other field types may own nested elements or external data that only native duplication preserves.
             if (!in_array($field::class,[\craft\fields\PlainText::class,\craft\fields\Link::class],true)) { return null; }
             $value = $entry->getFieldValue($field->handle);
-            $fields[$field->handle] = ['uid'=>$field->uid,'type'=>$field::class,
+            $fields[$field->handle] = ['uid'=>$field->uid,'instance'=>$field->layoutElement->uid,'type'=>$field::class,
                 'value'=>$field instanceof \craft\fields\Link ? $value?->serialize() : $value];
         }
         return ['title'=>$entry->title,'authors'=>$entry->getAuthorIds(),'fields'=>$fields];
@@ -33,7 +33,8 @@ final class DraftWriter
         $entry = new Entry(['siteId'=>$siteId,'sectionId'=>$sectionId,'typeId'=>$typeId,'title'=>$capture['title'],'authorIds'=>$capture['authors']]);
         foreach ($capture['fields'] as $handle=>$saved) {
             $field = $entry->getFieldLayout()->getFieldByHandle($handle);
-            if (!$field || $field->uid !== $saved['uid'] || $field::class !== $saved['type']) {
+            if (!$field || $field->uid !== $saved['uid'] || $field::class !== $saved['type']
+                || (isset($saved['instance']) && $saved['instance'] !== $field->layoutElement->uid)) {
                 throw new RuntimeException('A captured field changed. Review the entry layout and sync again.');
             }
             $entry->setFieldValue($handle,$saved['value']);
@@ -68,6 +69,11 @@ final class DraftWriter
         $example = $captured ? self::restoreExample($plan['example'],$siteId,$sectionId,$typeId)
             : Entry::find()->id($exampleId)->siteId($siteId)->sectionId($sectionId)->typeId($typeId)->one();
         $actor = User::find()->id($actorId)->status('active')->one();
+        foreach ($plan['instances'] ?? [] as $handle=>$instance) {
+            if ($example?->getFieldLayout()->getFieldByHandle($handle)?->layoutElement?->uid !== $instance) {
+                throw new RuntimeException('The mapped field instance changed. Review the layout and sync again.');
+            }
+        }
         if (!$example || !$actor || !$example->canView($actor) || !$example->canDuplicateAsDraft($actor)
             || !$actor->can('editSite:'.$example->getSite()->uid)) {
             throw new RuntimeException('The example or the authorized posting user is unavailable.');
