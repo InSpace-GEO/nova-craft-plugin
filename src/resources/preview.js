@@ -780,15 +780,32 @@ function setup(form) {
           else if (!exact.length && value.alt && matches.length === 1) byHandle.set(handle,matches);
           continue;
         }
-        const tag = kind === 'href' ? 'a' : kind;
+        const run = kind.startsWith('run-');
+        const tag = kind === 'href' ? 'a' : run ? kind.slice(4) : kind;
         if (!/^(h[1-6]|p|li|strong|em|a|figcaption|th|td)$/.test(tag)) continue;
         if (!richIndex.has(kind)) {
           const index = new Map();
           for (const node of region.querySelectorAll(tag)) {
-            if ((kind !== 'href' && node.childElementCount) || node.closest('nav,footer,[hidden],[aria-hidden="true"]') || !node.getClientRects().length) continue;
-            const key = kind === 'href' ? node.href : normalize(node.textContent);
-            if (!index.has(key)) index.set(key,[]);
-            index.get(key).push(node);
+            if (node.closest('nav,footer,[hidden],[aria-hidden="true"]') || !node.getClientRects().length) continue;
+            if (run) {
+              if (![...node.children].some(child => !child.hasAttribute('data-nova-preview-run'))) continue;
+              for (const child of [...node.childNodes]) {
+                let span = child;
+                if (child.nodeType === 3 && normalize(child.textContent)) {
+                  span = node.ownerDocument.createElement('span');
+                  span.dataset.novaPreviewRun = '';
+                  child.replaceWith(span);
+                  span.append(child);
+                } else if (!child.hasAttribute?.('data-nova-preview-run')) continue;
+                const key = normalize(span.textContent);
+                if (!index.has(key)) index.set(key,[]);
+                index.get(key).push(span);
+              }
+            } else if (kind === 'href' || !node.childElementCount) {
+              const key = kind === 'href' ? node.href : normalize(node.textContent);
+              if (!index.has(key)) index.set(key,[]);
+              index.get(key).push(node);
+            }
           }
           richIndex.set(kind,index);
         }

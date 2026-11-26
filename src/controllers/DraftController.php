@@ -145,7 +145,7 @@ final class DraftController extends Controller
                         'src' => ['alt'=>$item['alt'],'src'=>$item['previewSrc']],
                         default => $item['text'],
                     };
-                    $labels[$target] = $field->name.' · '.(match ($item['tag']) { 'href'=>'Link URL','src'=>'Image URL','alt'=>'Image description',default=>strtoupper($item['tag']) }).' '.$item['number'];
+                    $labels[$target] = $field->name.' · '.(match ($item['tag']) { 'href'=>'Link URL','src'=>'Image URL','alt'=>'Image description','run-p'=>'Paragraph text',default=>str_starts_with($item['tag'],'run-') ? strtoupper(substr($item['tag'],4)).' text' : strtoupper($item['tag']) }).' '.$item['number'];
                     $richLabels[$target] = $labels[$target].' · '.mb_strimwidth($item['tag'] === 'src' ? $item['previewSrc'] : $item['text'],0,64,'…');
                 }
             }

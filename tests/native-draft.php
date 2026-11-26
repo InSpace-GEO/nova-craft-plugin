@@ -60,23 +60,26 @@ try {
     $heading = 'rich:projectDetails:h2:1';
     $emphasis = 'rich:projectDetails:strong:1';
     $linkText = 'rich:projectDetails:a:1';
-    $richPlan['values'] = [$heading=>'Materiaal & daglicht',$emphasis=>'essenhout'];
-    $richPlan['omit_on_create'] = [$linkText];
+    $lead = 'rich:projectDetails:run-p:1';
+    $tail = 'rich:projectDetails:run-p:2';
+    $richPlan['values'] = [$heading=>'Materiaal & daglicht',$emphasis=>'essenhout',$lead=>'Gebruik'];
+    $richPlan['omit_on_create'] = [$linkText,$tail];
     $richDelivery = ['url'=>'http://localhost:18751/atelierprojecten/'.$slug.'-detail']+$delivery;
     $richId = DraftWriter::create($dir,$richDelivery,$richPlan,(string)$actor->id);
     $richDraft = Entry::find()->id($richId)->drafts()->status(null)->one();
     try {
         $content = (string)DraftWriter::fieldValue($richDraft,'projectDetails',$richPlan);
-        if (!str_contains($content,'<h2>Materiaal &amp; daglicht</h2>') || !str_contains($content,'<strong>essenhout</strong>') || str_contains($content,'Bekijk de leeshoek')) {
+        if (!str_contains($content,'<h2>Materiaal &amp; daglicht</h2>') || !str_contains($content,'<p>Gebruik <strong>essenhout</strong> </p>') || str_contains($content,'Bekijk de leeshoek')) {
             throw new RuntimeException('Wrong CKEditor element mapping or omission.');
         }
         $richDraft->setFieldValue('projectDetails','<p>Extra toelichting</p>'.$content);
         if (!Craft::$app->getElements()->saveElement($richDraft)) { throw new RuntimeException('Could not save editorial text.'); }
         $next = ['id'=>'00000000-0000-4000-8000-000000000081','version_number'=>2,'content_item_version_id'=>'102']+$richDelivery;
         $richPlan['values'][$heading] = 'Licht in de keuken';
+        $richPlan['values'][$lead] = 'Probeer';
         $id = DraftWriter::create($dir,$next,$richPlan,(string)$actor->id);
         $updated = Entry::find()->id($id)->drafts()->status(null)->one();
-        if ((string)$id !== (string)$richId || !str_contains((string)$updated->getFieldValue('projectDetails')->getRawContent(),'<p>Extra toelichting</p><h2>Licht in de keuken</h2>')) {
+        if (!str_contains($updated->getFieldValue('projectDetails')->getRawContent(),'<p>Probeer <strong>essenhout</strong> </p>') || (string)$id !== (string)$richId || !str_contains((string)$updated->getFieldValue('projectDetails')->getRawContent(),'<p>Extra toelichting</p><h2>Licht in de keuken</h2>')) {
             throw new RuntimeException('Craft lost editorial CKEditor content on update.');
         }
         $currentHtml = $updated->getFieldValue('projectDetails')->getRawContent();

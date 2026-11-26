@@ -5,7 +5,9 @@ use RuntimeException;
 
 final class RichText
 {
-    /** Inspect complete leaf elements. Offsets refer to the original HTML, including its formatting. */
+    private const TEXT_TAGS = ['h1','h2','h3','h4','h5','h6','p','li','strong','em','a','figcaption','th','td'];
+
+    /** Inspect leaf elements and direct text around inline formatting. Offsets refer to the original HTML, including its formatting. */
     public static function fields(string $parent,string $html): array
     {
         if ($html === '' || strlen($html) > 1048576) { return []; }
@@ -17,6 +19,20 @@ final class RichText
             if (!preg_match('~^<(/?)([a-z][a-z0-9-]*)(?:\s|/?>)~i',$token,$m)) { return []; }
             $tag = strtolower($m[2]);
             if (in_array($tag,['script','style','textarea','template','svg','math','craft-entry'],true)) { return []; }
+            $container = end($stack);
+            $leaf = $m[1] === '/' && $container === $tag && $openedAt[count($stack)] === $i-2;
+            [$raw,$offset] = $tokens[$i-1];
+            if (!$leaf && in_array($container,self::TEXT_TAGS,true) && !str_contains($raw,'{') && !str_contains($raw,'<')) {
+                $trimmed = trim($raw);
+                $text = html_entity_decode($trimmed,ENT_QUOTES|ENT_HTML5,'UTF-8');
+                if (preg_match('/\S/u',$text)) {
+                    $kind = 'run-'.$container;
+                    $number = $counts[$kind] = ($counts[$kind] ?? 0)+1;
+                    $startText = $offset+strlen($raw)-strlen(ltrim($raw));
+                    $fields["rich:$parent:$kind:$number"] = ['tag'=>$kind,'text'=>$text,'number'=>$number,
+                        'start'=>$startText,'end'=>$startText+strlen($trimmed),'offset'=>$startText,'length'=>strlen($trimmed)];
+                }
+            }
             if ($m[1] === '/') {
                 if (array_pop($stack) !== $tag) { return []; }
                 continue;
@@ -39,6 +55,7 @@ final class RichText
             }
             if (in_array($tag,['br','hr','source','wbr','col','input','embed','area','track'],true)) { continue; }
             $stack[] = $tag;
+            $openedAt[count($stack)] = $i;
             if ($tag === 'a') {
                 $counts['href'] = ($counts['href'] ?? 0)+1;
                 $href = self::attributes($token,$start,2)['href'] ?? null;
@@ -47,7 +64,7 @@ final class RichText
                     $fields["rich:$parent:href:$number"] = ['tag'=>'href','number'=>$number]+$href;
                 }
             }
-            if (!in_array($tag,['h1','h2','h3','h4','h5','h6','p','li','strong','em','a','figcaption','th','td'],true)
+            if (!in_array($tag,self::TEXT_TAGS,true)
                 || strtolower($tokens[$i+2][0] ?? '') !== '</'.$tag.'>') { continue; }
             [$raw,$offset] = $tokens[$i+1];
             $text = html_entity_decode($raw,ENT_QUOTES|ENT_HTML5,'UTF-8');
