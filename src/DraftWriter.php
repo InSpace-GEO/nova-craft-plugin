@@ -66,7 +66,7 @@ final class DraftWriter
                         'enabled'=>$block->enabled,'collapsed'=>$block->collapsed,'fields'=>$children];
                 }
                 $value = $blocks;
-            } elseif (in_array($field::class,[\craft\fields\Entries::class,\craft\fields\Categories::class],true)) {
+            } elseif (NativeField::isRelation($field)) {
                 $value = array_map('intval',$field->serializeValue($entry->getFieldValue($field->handle),$entry));
             } else {
                 if (!in_array($field::class,[\craft\fields\PlainText::class,\craft\fields\Link::class,
@@ -195,6 +195,11 @@ final class DraftWriter
                 continue;
             }
             $field = $example->getFieldLayout()->getFieldByHandle($handle);
+            if ($field && NativeField::optionalRelation($field) && $value === null) {
+                $attributes['fieldValues'][$handle] = [];
+                if (isset($plan['example']['fields'][$handle])) { $plan['example']['fields'][$handle]['value'] = []; }
+                continue;
+            }
             $type = NativeField::valueType($field);
             $expected = in_array($handle,$plan['url_fields'] ?? [],true) ? 'url' : 'text';
             if (in_array($handle,$plan['email_fields'] ?? [],true)) { $expected = 'email'; }

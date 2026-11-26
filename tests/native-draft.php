@@ -202,6 +202,21 @@ try {
         throw new RuntimeException('Publishing from a live example did not create a live canonical entry.');
     }
     echo "Craft native draft, field preservation, omission, actor, replay, URL collision and guest visibility passed\n";
+    $relationPlan = ['example'=>DraftWriter::captureExample($example),'omit_on_create'=>['demoArtikelen','adviesThemas']]+$plan;
+    $relationDelivery = ['publication_status'=>'publish','url'=>$delivery['url'].'-relations']+$delivery;
+    $relationId = DraftWriter::create($dir,$relationDelivery,$relationPlan,(string)$actor->id,true);
+    $relationEntry = Entry::find()->id($relationId)->siteId($site->id)->one();
+    if (!$relationEntry || $relationEntry->demoArtikelen->ids() || $relationEntry->adviesThemas->ids()) {
+        throw new RuntimeException('Craft did not omit the configured relationships on creation.');
+    }
+    $relationEntry->setFieldValues(['demoArtikelen'=>array_reverse($related),'adviesThemas'=>$themes]);
+    if (!Craft::$app->getElements()->saveElement($relationEntry)) { throw new RuntimeException('Could not set editorial relationships.'); }
+    $update = ['url'=>$relationDelivery['url'],'publication_status'=>'publish']+$next;
+    DraftWriter::create($dir,$update,['values'=>['bodyHeading'=>'Nieuw advies']]+$relationPlan,(string)$actor->id,true,true);
+    $relationEntry = Entry::find()->id($relationId)->siteId($site->id)->one();
+    if (array_map('intval',$relationEntry->demoArtikelen->ids()) !== array_reverse($related) || array_map('intval',$relationEntry->adviesThemas->ids()) !== $themes) {
+        throw new RuntimeException('A later delivery cleared editorial relationships.');
+    }
     $settings = $live->adviceLink->serialize();
     $labelDelivery = ['url'=>$delivery['url'].'-live','publication_status'=>'publish']+$next;
     $labelPlan = ['values'=>['label:adviceLink'=>'Bekijk alle opties'],'omit_on_create'=>[]]+$plan;
@@ -233,6 +248,7 @@ try {
     }
     echo "Verified independent handles, identity drift rejection and published output for repeated Craft field instances.\n";
 } finally {
+    if (isset($relationEntry) && $relationEntry && $relationEntry->slug === $slug.'-relations') { Craft::$app->getElements()->deleteElement($relationEntry); }
     if (isset($matrixDraft) && $matrixDraft && $matrixDraft->getIsUnpublishedDraft() && $matrixDraft->slug === $slug.'-draft') {
         Craft::$app->getElements()->deleteElement($matrixDraft);
     }

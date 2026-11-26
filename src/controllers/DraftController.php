@@ -105,7 +105,11 @@ final class DraftController extends Controller
                 $available['label:'.$field->handle] = true;
                 $labels['label:'.$field->handle] = $field->name.' · Link text';
             }
-            if ($type = NativeField::valueType($field)) {
+            if (NativeField::isRelation($field)) {
+                $available[$field->handle] = NativeField::optionalRelation($field);
+                $labels[$field->handle] = $field->name;
+                $valueTypes[$field->handle] = 'relation';
+            } elseif ($type = NativeField::valueType($field)) {
                 $labels[$field->handle] = $field->name;
                 $valueTypes[$field->handle] = $type;
                 $element = $field->layoutElement;
@@ -164,6 +168,14 @@ final class DraftController extends Controller
                     continue;
                 }
                 $value = isset($matrix[$handle]) ? $matrix[$handle]['sample'] : ($handle === 'title' ? $entry->title : $entry->getFieldValue($handle));
+                if (($valueTypes[$handle] ?? '') === 'relation') {
+                    foreach ($value->all() as $related) {
+                        if ($related->canView(Craft::$app->getUser()->getIdentity()) && $related->getUrl()) {
+                            $samples[$handle][] = ['url'=>$related->getUrl(),'title'=>$related->title];
+                        }
+                    }
+                    continue;
+                }
                 if ($value instanceof \craft\fields\data\LinkData) { $value = $value->getUrl(); }
                 if (is_string($value) && $value !== '') { $samples[$handle] = $value; }
             }

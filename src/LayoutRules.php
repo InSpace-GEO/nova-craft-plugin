@@ -27,6 +27,9 @@ final class LayoutRules
 
     private static function textPurposes(string $handle, string $type, bool $optional = true, string $valueType = 'text'): array
     {
+        if ($valueType === 'relation') {
+            return ['unmapped'=>'Keep selected relationships'] + ($optional ? ['omit'=>'Omit these relationships from new pages'] : []);
+        }
         if (str_starts_with($handle,'label:')) {
             return ['unmapped'=>'Keep existing label','omit'=>'Use Craft’s default link text on new entries',
                 'button_text'=>'Button text','custom'=>'Custom purpose'];

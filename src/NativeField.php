@@ -6,6 +6,16 @@ use craft\fields\PlainText;
 
 final class NativeField
 {
+    public static function isRelation(?\craft\base\FieldInterface $field): bool
+    {
+        return $field && in_array($field::class,[\craft\fields\Entries::class,\craft\fields\Categories::class],true);
+    }
+
+    public static function optionalRelation(\craft\base\FieldInterface $field): bool
+    {
+        return self::isRelation($field) && !$field->layoutElement->required && !$field->minRelations;
+    }
+
     public static function valueType(?\craft\base\FieldInterface $field): ?string
     {
         if ($field instanceof Link && isset($field->getLinkTypes()['url'])) { return 'url'; }

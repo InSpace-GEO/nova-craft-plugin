@@ -708,9 +708,18 @@ function setup(form) {
     const marked = new Set(byHandle.keys());
     const owners = new Map();
     const urls = new Map();
+    const relations = new Map();
+    const relationKey = (href,title) => JSON.stringify([href,normalize(title)]);
     const linkFields = new Set([...field.options].filter(option => option.dataset.valueType === 'url').map(option => option.value));
     const emailFields = new Set([...field.options].filter(option => option.dataset.valueType === 'email').map(option => option.value));
     for (const [handle, value] of Object.entries(values)) {
+      if (Array.isArray(value)) {
+        if (!marked.has(handle)) for (const related of value) {
+          const key = relationKey(related.url,related.title || '');
+          relations.set(key,relations.has(key) ? null : handle);
+        }
+        continue;
+      }
       if (handle.startsWith('label:')) {
         if (marked.has(handle)) continue;
         const parent = handle.slice(6);
@@ -750,16 +759,25 @@ function setup(form) {
       if (!byHandle.has(handle)) byHandle.set(handle, []);
       byHandle.get(handle).push(node);
     }
+    const relationLinks = new Map();
     for (const node of region.querySelectorAll('a[href]')) {
+      if (node.closest('[data-nova-field],nav,footer,[hidden],[aria-hidden="true"]') || !node.getClientRects().length) continue;
+      const key = relationKey(node.href,node.textContent);
+      if (relations.get(key)) relationLinks.set(key,relationLinks.has(key) ? null : node);
       const handle = urls.get(node.href);
-      if (!handle || marked.has(handle) || node.closest('[data-nova-field],nav,footer,[hidden],[aria-hidden="true"]')
-          || !node.getClientRects().length) continue;
+      if (!handle || marked.has(handle)) continue;
       if (!byHandle.has(handle)) byHandle.set(handle, []);
       byHandle.get(handle).push(node);
     }
     // Multiple occurrences are trustworthy only when the template identifies the field.
     for (const [handle,nodes] of byHandle) {
       if (nodes.length > 1 && !marked.has(handle)) byHandle.delete(handle);
+    }
+    for (const [key,node] of relationLinks) {
+      if (!node) continue;
+      const handle = relations.get(key);
+      if (!byHandle.has(handle)) byHandle.set(handle,[]);
+      byHandle.get(handle).push(node);
     }
     return byHandle;
   }

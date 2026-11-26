@@ -86,9 +86,17 @@ try {
     $caption = 'label:'.$link;
     $available[$caption] = true;
     LayoutRules::handle("$dir/layouts",$scope,$caption,['revision'=>'4','purpose'=>'button_text']+$rules,$available,$types);
+    $available['adviesThemas'] = true;
+    $types['adviesThemas'] = 'relation';
+    try {
+        LayoutRules::handle("$dir/layouts",$scope,'adviesThemas',['revision'=>'5','purpose'=>'omit']+$rules,['adviesThemas'=>false]+$available,$types);
+        throw new LogicException('Accepted omission of a required relationship.');
+    } catch (InvalidArgumentException $e) { checked(str_contains($e->getMessage(),'purpose')); }
+    LayoutRules::handle("$dir/layouts",$scope,'adviesThemas',['revision'=>'5','purpose'=>'omit']+$rules,$available,$types);
     $urlProjection = LayoutRules::handle("$dir/layouts",$scope,$link,$project,$available,$types);
     $urlProjection += ['design'=>$design,'source'=>$scope];
     $latest = $sync($urlProjection);
+    checked(in_array('adviesThemas',$urlProjection['omissions'],true) && !in_array('adviesThemas',$urlProjection['targets'],true));
     $config = $delivery['configuration'];
     $config['revision'] = $latest['template_revision'];
     $config['fields'] = $urlProjection['template']['definition']['fields'];
