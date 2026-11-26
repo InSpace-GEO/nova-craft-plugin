@@ -197,25 +197,32 @@ try {
     [$first,$second] = $capture['matrixSources']['materiaalstappen'];
     [$grain,$edge] = $capture['matrixSources']['@children'][$second]['controlepunten'];
     $prefix = "matrix:materiaalstappen:$second:controlepunten:";
+    $wrongType = ['example'=>$capture,'values'=>["matrix:materiaalstappen:$second:adviceEmail"=>'Ordinary copy'],'omit_on_create'=>[]];
+    try {
+        \InSpace\NovaCraft\MatrixTargets::applyToExample($wrongType);
+        throw new LogicException('Accepted plain text for a Matrix email destination.');
+    } catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'field type changed')) { throw $e; } }
     $detail = ['id'=>'detail','label'=>'Controlepunt']+$field;
-    $matrixFields = [$field,$detail];
+    $email = ['id'=>'advisor','label'=>'Material advisor','value_type'=>'email']+$field;
+    $matrixFields = [$field,$detail,$email];
     $matrixUri = 'materiaalnotities/'.$slug;
     $matrixAuthority = ['scope'=>[$material->siteId,$material->sectionId,$material->typeId,$material->id],
         'template'=>['page_type'=>'service','name'=>'Region','definition'=>['fields'=>$matrixFields]],
-        'targets'=>['heading'=>"matrix:materiaalstappen:$second:title",'detail'=>$prefix.$edge.':demoBody'],
+        'targets'=>['heading'=>"matrix:materiaalstappen:$second:title",'detail'=>$prefix.$edge.':demoBody','advisor'=>"matrix:materiaalstappen:$second:adviceEmail"],
         'omissions'=>["matrix:materiaalstappen:$first:demoBody",$prefix.$grain.':demoBody'],'example'=>$capture];
     file_put_contents($folder.'/'.$template.'-2.json',json_encode($matrixAuthority,JSON_THROW_ON_ERROR));
     $matrixDelivery = ['id'=>'00000000-0000-4000-8000-000000000097','url'=>'http://localhost:18751/'.$matrixUri,
         'configuration'=>['revision'=>2,'fields'=>$matrixFields]+$delivery['configuration'],
-        'content'=>['heading'=>'Controle na montage','detail'=>'Loop de randen na.']]+$delivery;
+        'content'=>['heading'=>'Controle na montage','detail'=>'Loop de randen na.','advisor'=>'draft@example.test']]+$delivery;
     $draftMatrixId = $apply($matrixDelivery);
     $promoteMatrix = ['id'=>'00000000-0000-4000-8000-000000000098','version_number'=>2,'content_item_version_id'=>'102',
-        'source_sha256'=>str_repeat('f',64),'publication_status'=>'publish','content'=>['heading'=>'Afwerking na montage','detail'=>'Inspecteer de afgewerkte rand.']]+$matrixDelivery;
+        'source_sha256'=>str_repeat('f',64),'publication_status'=>'publish','content'=>['heading'=>'Afwerking na montage','detail'=>'Inspecteer de afgewerkte rand.','advisor'=>'afwerking@example.test']]+$matrixDelivery;
     $liveMatrixId = $apply($promoteMatrix);
     $events = json_decode(file_get_contents($dir.'/history'),true,flags:JSON_THROW_ON_ERROR);
     $guest = file_get_contents('http://127.0.0.1/'.$matrixUri,false,stream_context_create(['http'=>['header'=>"Host: localhost:18751\r\n"]]));
     if ($draftMatrixId !== $liveMatrixId || end($events)['publication']['url_status'] !== 'final' ||
         !str_contains($guest,'<h2>Afwerking na montage</h2>') || !str_contains($guest,'<h3>Voel het oppervlak</h3><p>Inspecteer de afgewerkte rand.</p>')
+        || !str_contains($guest,'href="mailto:afwerking@example.test"')
         || str_contains($guest,'Volg de lijnen van het eiken.') || str_contains($guest,'Bekijk het materiaal bij daglicht.')) {
         throw new RuntimeException('Matrix draft promotion, mapped heading or create-only omission failed.');
     }

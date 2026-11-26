@@ -38,8 +38,10 @@ final class MatrixTargets
                 if ($nested) { $fields += self::fields(['matrixSources'=>$nested,'fields'=>$block['fields']],$prefix,$name,$type->getFieldLayout()); }
                 foreach ($block['fields'] as $child=>$saved) {
                     $field = $type->getFieldLayout()->getFieldByHandle($child);
-                    if ($saved['type'] === PlainText::class && $field instanceof PlainText && $field->layoutElement->uid === $saved['instance']) {
-                        $fields[$prefix.$child] = ['label'=>$name.$field->name,'sample'=>$saved['value'],'optional'=>!$field->layoutElement->required];
+                    if ($field && in_array($saved['type'],[PlainText::class,\craft\fields\Email::class],true)
+                        && $field::class === $saved['type'] && $field->uid === $saved['uid'] && $field->layoutElement->uid === $saved['instance']) {
+                        $fields[$prefix.$child] = ['label'=>$name.$field->name,'sample'=>$saved['value'],
+                            'type'=>NativeField::valueType($field),'optional'=>!$field->layoutElement->required];
                     }
                 }
             }
@@ -56,6 +58,10 @@ final class MatrixTargets
         foreach ($matrix as $handle=>$value) {
             if (!isset($allowed[$handle]) || ($value === null && !$allowed[$handle]['optional']) || ($value !== null && !is_string($value))) {
                 throw new RuntimeException('The synchronized Matrix field changed or cannot be omitted.');
+            }
+            $suppliedType = in_array($handle,$plan['email_fields'] ?? [],true) ? 'email' : 'text';
+            if ($value !== null && (($allowed[$handle]['type'] ?? 'text') !== $suppliedType || in_array($handle,$plan['url_fields'] ?? [],true))) {
+                throw new RuntimeException('The synchronized Matrix field type changed. Review the layout and sync again.');
             }
             $child = substr($handle,strrpos($handle,':')+1);
             $fields = &$plan['example']['fields'];

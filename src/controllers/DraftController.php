@@ -122,7 +122,11 @@ final class DraftController extends Controller
                 $matrix = \InSpace\NovaCraft\MatrixTargets::fields($capture ?? [],layout:$entry->getFieldLayout());
                 break;
             }
-            foreach ($matrix as $target=>$info) { $available[$target] = $info['optional']; }
+            $matrixTypes = [];
+            foreach ($matrix as $target=>$info) {
+                $available[$target] = $info['optional'];
+                $valueTypes[$target] = $matrixTypes[$target] = $info['type'] ?? 'text';
+            }
             if (!isset($available[$handle]) && ($input['operation'] ?? '') === 'read') { $handle = array_key_first($available); }
             if (!isset($available[$handle])) { throw new \InvalidArgumentException('Choose a supported field on this entry.'); }
             $sync = ($input['operation'] ?? '') === 'sync';
@@ -159,7 +163,7 @@ final class DraftController extends Controller
                 if ($value instanceof \craft\fields\data\LinkData) { $value = $value->getUrl(); }
                 if (is_string($value) && $value !== '') { $samples[$handle] = $value; }
             }
-            return $this->asJson($layout + ['previewValues'=>$samples,'matrixLabels'=>$matrixLabels,'sectionPrefix'=>$route['path_prefix'] ?? null]);
+            return $this->asJson($layout + ['previewValues'=>$samples,'matrixLabels'=>$matrixLabels,'matrixTypes'=>$matrixTypes,'sectionPrefix'=>$route['path_prefix'] ?? null]);
         } catch (\InvalidArgumentException|\RuntimeException $error) {
             Craft::$app->getResponse()->setStatusCode(422);
             return $this->asJson(['error'=>$error->getMessage()]);

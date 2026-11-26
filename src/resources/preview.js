@@ -280,6 +280,7 @@ function setupRules(form) {
     for (const [handle,label] of Object.entries(labels || {})) {
       const option = new Option(label,handle);
       option.dataset.matrixField = '';
+      option.dataset.valueType = model.matrixTypes?.[handle] || 'text';
       field.add(option);
     }
     if ([...field.options].some(option => option.value === previous)) field.value = previous;
@@ -457,6 +458,7 @@ function setupRules(form) {
       }
       if (seq !== ticket && operation === 'read') return;
       next.matrixLabels = result.matrixLabels;
+      next.matrixTypes = result.matrixTypes;
       next.sectionPrefix = result.sectionPrefix;
       next.layoutOwner = result.layoutOwner;
       if (active === identity && owner !== result.layoutOwner) {
