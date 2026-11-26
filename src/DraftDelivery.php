@@ -43,31 +43,35 @@ final class DraftDelivery
             self::store($path,$job);
         }
         if ($job['phase'] === 'received') {
-            $id = DraftWriter::create($directory.'/drafts',$snapshot,$plan,$actor,$allowPublish,$allowPublish && ($connection['allow_live_updates'] ?? false),$updated);
-            $draft = Entry::find()->id($id)->siteId($plan['scope'][0])->drafts(null)->status(null)->one();
-            $url = $draft ? rtrim($draft->getSite()->getBaseUrl(),'/').'/'.$draft->uri : null;
-            $live = $draft && $draft->getIsCanonical() && $draft->getStatus() === Entry::STATUS_LIVE;
-            if ($updated && $draft) {
-                $state = $live ? 'publish' : 'draft';
-                $intent = PublicationPolicy::resolve($snapshot,$state,$state);
+            try {
+                $id = DraftWriter::create($directory.'/drafts',$snapshot,$plan,$actor,$allowPublish,$allowPublish && ($connection['allow_live_updates'] ?? false),$updated);
+                $draft = Entry::find()->id($id)->siteId($plan['scope'][0])->drafts(null)->status(null)->one();
+                $url = $draft ? rtrim($draft->getSite()->getBaseUrl(),'/').'/'.$draft->uri : null;
+                $live = $draft && $draft->getIsCanonical() && $draft->getStatus() === Entry::STATUS_LIVE;
+                if ($updated && $draft) {
+                    $state = $live ? 'publish' : 'draft';
+                    $intent = PublicationPolicy::resolve($snapshot,$state,$state);
+                }
+                if (!$draft || ($intent === 'publish' ? !$live : !$draft->getIsUnpublishedDraft()) || $url !== rtrim($snapshot['url'],'/')) {
+                    throw new RuntimeException('Cannot verify the saved draft URL and status.');
+                }
+                if (DraftWriter::mappedValues($draft,$plan) !== $plan['values']) { throw new RuntimeException('Cannot verify the saved mapped fields.'); }
+                foreach ($updated ? [] : $plan['omit_on_create'] as $handle) {
+                    $value = DraftWriter::fieldValue($draft,$handle,$plan);
+                    if (NativeField::isRelation($draft->getFieldLayout()->getFieldByHandle($handle))) {
+                        if ($value instanceof \craft\elements\db\ElementQueryInterface && !(clone $value)->status(null)->exists()) { continue; }
+                    } elseif (in_array($value,[null,''],true)) { continue; }
+                    throw new RuntimeException('Cannot verify the saved omission for '.$handle.'.');
+                }
+                $at = gmdate('Y-m-d\TH:i:s\Z');
+                $job['draft_id'] = $id;
+                $job['event'] = $identity + ['event_id'=>StringHelper::UUID(),'kind'=>'publication_succeeded',
+                    'published_at'=>$at,'publication_ref'=>'craft:entry:'.$id,
+                    'publication'=>['url'=>$url,'url_status'=>$live ? 'final' : 'provisional','cms_status'=>$live ? 'live' : 'draft','observed_at'=>$at,
+                        'native'=>['system'=>'craft','type'=>'entry','id'=>$id]]];
+            } catch (DestinationOccupied $error) {
+                $job['event'] = $identity + ['event_id'=>StringHelper::UUID(),'kind'=>'publication_failed','reason'=>'destination_url_occupied'];
             }
-            if (!$draft || ($intent === 'publish' ? !$live : !$draft->getIsUnpublishedDraft()) || $url !== rtrim($snapshot['url'],'/')) {
-                throw new RuntimeException('Cannot verify the saved draft URL and status.');
-            }
-            if (DraftWriter::mappedValues($draft,$plan) !== $plan['values']) { throw new RuntimeException('Cannot verify the saved mapped fields.'); }
-            foreach ($updated ? [] : $plan['omit_on_create'] as $handle) {
-                $value = DraftWriter::fieldValue($draft,$handle,$plan);
-                if (NativeField::isRelation($draft->getFieldLayout()->getFieldByHandle($handle))) {
-                    if ($value instanceof \craft\elements\db\ElementQueryInterface && !(clone $value)->status(null)->exists()) { continue; }
-                } elseif (in_array($value,[null,''],true)) { continue; }
-                throw new RuntimeException('Cannot verify the saved omission for '.$handle.'.');
-            }
-            $at = gmdate('Y-m-d\TH:i:s\Z');
-            $job['draft_id'] = $id;
-            $job['event'] = $identity + ['event_id'=>StringHelper::UUID(),'kind'=>'publication_succeeded',
-                'published_at'=>$at,'publication_ref'=>'craft:entry:'.$id,
-                'publication'=>['url'=>$url,'url_status'=>$live ? 'final' : 'provisional','cms_status'=>$live ? 'live' : 'draft','observed_at'=>$at,
-                    'native'=>['system'=>'craft','type'=>'entry','id'=>$id]]];
             $job['phase'] = 'reporting';
             self::store($path,$job);
         }
@@ -78,6 +82,9 @@ final class DraftDelivery
             self::store($path,$job);
         }
         if ($job['phase'] !== 'complete') { throw new RuntimeException('Invalid delivery journal phase.'); }
+        if ($job['event']['kind'] === 'publication_failed') {
+            throw new ReportedPublicationFailure('The destination URL is already in use. Posting-service acknowledged the failure.');
+        }
         $publication = $job['event']['publication'];
         return $job['draft_id'];
     }

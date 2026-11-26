@@ -163,9 +163,13 @@ try {
         }
         return $result;
     };
-    $process = static function (array $item) use ($processItem,$record): array {
+    $process = static function (array $item) use ($processItem,$record,$worker): array {
         try {
             return $processItem($item);
+        } catch (\InSpace\NovaCraft\ReportedPublicationFailure $error) {
+            if ($record) { $record($error->getMessage(),$item['id']); }
+            if (!$worker) { throw $error; }
+            return ['delivery_id'=>$item['id'],'status'=>'publication_failed','reason'=>'destination_url_occupied'];
         } catch (Throwable $error) {
             if ($record) { $record('Delivery processing failed',$item['id']); }
             throw $error;

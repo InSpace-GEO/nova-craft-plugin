@@ -23,6 +23,11 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST' || $_SERVER['REQUEST_URI'] !== '/v1/si
 $history = is_file($file) ? json_decode(file_get_contents($file),true,flags:JSON_THROW_ON_ERROR) : [];
 $history[] = $event;
 file_put_contents($file,json_encode($history,JSON_THROW_ON_ERROR));
+if ($event['kind'] === 'publication_failed' && is_file($file.'.lose-failure-ack')) {
+    unlink($file.'.lose-failure-ack');
+    http_response_code(503);
+    return;
+}
 if (!is_file($file.'.snapshot')) {
     if (count($history) === 1) {
         http_response_code(202);

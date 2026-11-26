@@ -280,7 +280,8 @@ final class DraftWriter
                 $attributes['fieldValues'][$parent] = self::withLabel($example,$parent,$value,$attributes['fieldValues'] ?? []);
             }
             if ($elements->getElementByUri($uri,$siteId,false) || Entry::find()->siteId($siteId)->uri($uri)->status(null)->drafts(null)->exists()) {
-                throw new RuntimeException('The destination URL is already in use.');
+                if (is_file($path)) { throw new RuntimeException('The destination URL is already in use.'); }
+                throw new DestinationOccupied('The destination URL is already in use.');
             }
             self::store($path,$record);
             $matrixFields = array_filter($plan['example']['fields'] ?? [],static fn ($field)=>$field['type'] === \craft\fields\Matrix::class);
