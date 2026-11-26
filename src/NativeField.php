@@ -23,6 +23,14 @@ final class NativeField
             && filter_var($value,FILTER_VALIDATE_URL) !== false;
     }
 
+    public static function urlAttributes(Link $field,array $settings,string $value): array
+    {
+        if (!self::validUrl($value) || strlen($value) > $field->maxLength) {
+            throw new \RuntimeException('Invalid URL for the native Link field.');
+        }
+        return ['type'=>'url','value'=>$value] + $settings;
+    }
+
     public static function validEmail(string $value): bool
     {
         return strlen($value) <= 254 && filter_var($value,FILTER_VALIDATE_EMAIL) !== false && !preg_match('/[\r\n]/',$value);

@@ -202,8 +202,6 @@ final class DraftWriter
             if ($value !== null && $type === 'email') {
                 if (!NativeField::validEmail($value)) { throw new RuntimeException('Invalid address for the native Email field.'); }
                 if (!$field instanceof \craft\fields\Link) { $plan['values'][$handle] = $value = StringHelper::idnToUtf8Email($value); }
-            } elseif ($value !== null && $type === 'url') {
-                if (!NativeField::validUrl($value) || strlen($value) > $field->maxLength) { throw new RuntimeException('Invalid URL for the native Link field.'); }
             }
             if ($value !== null && $field instanceof \craft\fields\Link) {
                 $value = self::linkAttributes($example,$handle,$type,$value);
@@ -355,7 +353,16 @@ final class DraftWriter
                     $block = $blockEdits[$source] ??= MatrixTargets::block($entry,$handle,$plan);
                     if (!$block->canSave(Craft::$app->getUser()->getIdentity())) { throw new RuntimeException('The posting user cannot edit this Matrix block.'); }
                     if ($child === 'title') { $block->title = $value; }
-                    else { $block->setFieldValue($child,$value); }
+                    else {
+                        if ($block->getFieldLayout()->getFieldByHandle($child) instanceof \craft\fields\Link) {
+                            $link = $block->getFieldValue($child);
+                            if ($link && $link->getValue() && $link->getType() !== 'url') {
+                                throw new RuntimeException('The mapped Matrix link now uses another destination type.');
+                            }
+                            $value = self::linkAttributes($block,$child,'url',$value);
+                        }
+                        $block->setFieldValue($child,$value);
+                    }
                     continue;
                 }
                 if ($handle === 'title') { $entry->title = $value; continue; }
@@ -421,6 +428,7 @@ final class DraftWriter
     private static function linkAttributes(Entry $entry,string $handle,string $type,string $value): array
     {
         $settings = $entry->getFieldValue($handle)?->serialize() ?? [];
+        if ($type === 'url') { return NativeField::urlAttributes($entry->getFieldLayout()->getFieldByHandle($handle),$settings,$value); }
         if ($type === 'email') {
             $raw = $settings['value'] ?? '';
             $recipient = strtr($value,['%'=>'%25','?'=>'%3F','#'=>'%23','"'=>'%22',' '=>'%20']);

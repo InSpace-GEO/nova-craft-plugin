@@ -56,6 +56,11 @@ foreach ($fixtures as $fixture) {
             $tab->setElements([...$tab->getElements(),new CustomField($fields->getFieldByHandle('adviceEmail'))]);
             if (!$entries->saveEntryType($blockType)) { throw new RuntimeException(json_encode($blockType->getErrors())); }
         }
+        if (!$blockType->getFieldLayout()->getFieldByHandle('adviceLink')) {
+            $tab = $blockType->getFieldLayout()->getTabs()[0];
+            $tab->setElements([...$tab->getElements(),new CustomField($fields->getFieldByHandle('adviceLink'))]);
+            if (!$entries->saveEntryType($blockType)) { throw new RuntimeException(json_encode($blockType->getErrors())); }
+        }
         if (!$blockType->getFieldLayout()->getFieldByHandle('controlepunten')) {
             $point = $entries->getEntryTypeByHandle('novaControlepunt');
             if (!$point) {
@@ -167,6 +172,11 @@ $material = Entry::find()->section('materiaalnotities')->slug('geolied-eiken')->
 $step = $material->materiaalstappen->title('Vergelijk de afwerking')->one();
 if ($step && !$step->adviceEmail) {
     $step->setFieldValue('adviceEmail','materiaal@example.test');
+    if (!Craft::$app->getElements()->saveElement($step)) { throw new RuntimeException(json_encode($step->getErrors())); }
+}
+if ($step && !$step->adviceLink?->getUrl()) {
+    $step->setFieldValue('adviceLink',['type'=>'url','value'=>'http://localhost:18751/zonadvies/rolluiken',
+        'label'=>'Lees het montageadvies','urlSuffix'=>'#montage','target'=>'_blank','rel'=>'noopener']);
     if (!Craft::$app->getElements()->saveElement($step)) { throw new RuntimeException(json_encode($step->getErrors())); }
 }
 if ($step && !$step->controlepunten->status(null)->exists()) {

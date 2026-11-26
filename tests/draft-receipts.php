@@ -204,25 +204,33 @@ try {
     } catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'field type changed')) { throw $e; } }
     $detail = ['id'=>'detail','label'=>'Controlepunt']+$field;
     $email = ['id'=>'advisor','label'=>'Material advisor','value_type'=>'email']+$field;
-    $matrixFields = [$field,$detail,$email];
+    $matrixFields = [$field,$detail,$email,['id'=>'manual','label'=>'Manual URL','value_type'=>'url']+$field];
     $matrixUri = 'materiaalnotities/'.$slug;
     $matrixAuthority = ['scope'=>[$material->siteId,$material->sectionId,$material->typeId,$material->id],
         'template'=>['page_type'=>'service','name'=>'Region','definition'=>['fields'=>$matrixFields]],
-        'targets'=>['heading'=>"matrix:materiaalstappen:$second:title",'detail'=>$prefix.$edge.':demoBody','advisor'=>"matrix:materiaalstappen:$second:adviceEmail"],
+        'targets'=>['heading'=>"matrix:materiaalstappen:$second:title",'detail'=>$prefix.$edge.':demoBody','advisor'=>"matrix:materiaalstappen:$second:adviceEmail",
+            'manual'=>"matrix:materiaalstappen:$second:adviceLink"],
         'omissions'=>["matrix:materiaalstappen:$first:demoBody",$prefix.$grain.':demoBody'],'example'=>$capture];
     file_put_contents($folder.'/'.$template.'-2.json',json_encode($matrixAuthority,JSON_THROW_ON_ERROR));
     $matrixDelivery = ['id'=>'00000000-0000-4000-8000-000000000097','url'=>'http://localhost:18751/'.$matrixUri,
         'configuration'=>['revision'=>2,'fields'=>$matrixFields]+$delivery['configuration'],
-        'content'=>['heading'=>'Controle na montage','detail'=>'Loop de randen na.','advisor'=>'draft@example.test']]+$delivery;
+        'content'=>['heading'=>'Controle na montage','detail'=>'Loop de randen na.','advisor'=>'draft@example.test','manual'=>'https://example.test/draft']]+$delivery;
     $draftMatrixId = $apply($matrixDelivery);
     $promoteMatrix = ['id'=>'00000000-0000-4000-8000-000000000098','version_number'=>2,'content_item_version_id'=>'102',
-        'source_sha256'=>str_repeat('f',64),'publication_status'=>'publish','content'=>['heading'=>'Afwerking na montage','detail'=>'Inspecteer de afgewerkte rand.','advisor'=>'afwerking@example.test']]+$matrixDelivery;
+        'source_sha256'=>str_repeat('f',64),'publication_status'=>'publish','content'=>['heading'=>'Afwerking na montage','detail'=>'Inspecteer de afgewerkte rand.',
+            'advisor'=>'afwerking@example.test','manual'=>'https://example.test/manual']]+$matrixDelivery;
     $liveMatrixId = $apply($promoteMatrix);
     $events = json_decode(file_get_contents($dir.'/history'),true,flags:JSON_THROW_ON_ERROR);
     $guest = file_get_contents('http://127.0.0.1/'.$matrixUri,false,stream_context_create(['http'=>['header'=>"Host: localhost:18751\r\n"]]));
+    $document = new DOMDocument();
+    $document->loadHTML($guest,LIBXML_NONET | LIBXML_NOERROR | LIBXML_NOWARNING);
+    $manualLinks = (new DOMXPath($document))->query('//a[@href="https://example.test/manual#montage"]');
+    $manual = $manualLinks->item(0);
     if ($draftMatrixId !== $liveMatrixId || end($events)['publication']['url_status'] !== 'final' ||
         !str_contains($guest,'<h2>Afwerking na montage</h2>') || !str_contains($guest,'<h3>Voel het oppervlak</h3><p>Inspecteer de afgewerkte rand.</p>')
         || !str_contains($guest,'href="mailto:afwerking@example.test"')
+        || $manualLinks->length !== 1 || $manual->textContent !== 'Lees het montageadvies' || $manual->getAttribute('target') !== '_blank'
+        || !in_array('noopener',explode(' ',$manual->getAttribute('rel')),true)
         || str_contains($guest,'Volg de lijnen van het eiken.') || str_contains($guest,'Bekijk het materiaal bij daglicht.')) {
         throw new RuntimeException('Matrix draft promotion, mapped heading or create-only omission failed.');
     }

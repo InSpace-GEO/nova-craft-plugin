@@ -38,10 +38,16 @@ final class MatrixTargets
                 if ($nested) { $fields += self::fields(['matrixSources'=>$nested,'fields'=>$block['fields']],$prefix,$name,$type->getFieldLayout()); }
                 foreach ($block['fields'] as $child=>$saved) {
                     $field = $type->getFieldLayout()->getFieldByHandle($child);
-                    if ($field && in_array($saved['type'],[PlainText::class,\craft\fields\Email::class],true)
+                    if ($field && in_array($saved['type'],[PlainText::class,\craft\fields\Email::class,\craft\fields\Link::class],true)
                         && $field::class === $saved['type'] && $field->uid === $saved['uid'] && $field->layoutElement->uid === $saved['instance']) {
-                        $fields[$prefix.$child] = ['label'=>$name.$field->name,'sample'=>$saved['value'],
-                            'type'=>NativeField::valueType($field),'optional'=>!$field->layoutElement->required];
+                        $typeName = NativeField::valueType($field);
+                        $sample = $saved['value'];
+                        if ($field instanceof \craft\fields\Link) {
+                            if ($typeName !== 'url' || ($sample && ($sample['type'] ?? null) !== 'url')) { continue; }
+                            $sample = $field->normalizeValue($sample,null)?->getUrl();
+                        }
+                        $fields[$prefix.$child] = ['label'=>$name.$field->name,'sample'=>$sample,
+                            'type'=>$typeName,'optional'=>!$field->layoutElement->required];
                     }
                 }
             }
@@ -60,7 +66,8 @@ final class MatrixTargets
                 throw new RuntimeException('The synchronized Matrix field changed or cannot be omitted.');
             }
             $suppliedType = in_array($handle,$plan['email_fields'] ?? [],true) ? 'email' : 'text';
-            if ($value !== null && (($allowed[$handle]['type'] ?? 'text') !== $suppliedType || in_array($handle,$plan['url_fields'] ?? [],true))) {
+            if (in_array($handle,$plan['url_fields'] ?? [],true)) { $suppliedType = 'url'; }
+            if ($value !== null && ($allowed[$handle]['type'] ?? 'text') !== $suppliedType) {
                 throw new RuntimeException('The synchronized Matrix field type changed. Review the layout and sync again.');
             }
             $child = substr($handle,strrpos($handle,':')+1);
@@ -72,7 +79,13 @@ final class MatrixTargets
             if ($child === 'title') {
                 if (trim((string)$value) === '') { throw new RuntimeException('A Matrix entry title is required.'); }
                 $block['title'] = $value;
-            } else { $block['fields'][$child]['value'] = $value; }
+            } else {
+                if ($value !== null && $suppliedType === 'url') {
+                    $field = Craft::$app->getEntries()->getEntryType($block['typeUid'])->getFieldLayout()->getFieldByHandle($child);
+                    $value = NativeField::urlAttributes($field,$block['fields'][$child]['value'] ?? [],$value);
+                }
+                $block['fields'][$child]['value'] = $value;
+            }
             unset($block,$fields);
         }
         return array_fill_keys(array_keys($matrix),true);
