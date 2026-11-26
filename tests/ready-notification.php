@@ -106,6 +106,28 @@ try {
         checkReady($requests === 2 && !ReadyWake::pending($path));
     }
     echo "Denied discovery paused until connection save, then resumed with its original cursor.\n";
+    $owner = Connection::handle($directory,$key,[])['layoutOwner'];
+    $manual = ['operation'=>'retryDelivery','layoutOwner'=>$owner,'delivery_id'=>$item['id']];
+    $page = fn ($cursor) => json_encode($cursor === '2' ? ['items'=>[$item,$second],'next_cursor'=>'3'] : ['items'=>[],'next_cursor'=>$cursor]);
+    $fail = static function ($job) use ($item) {
+        if ($job['id'] === $item['id']) { throw new RuntimeException('Sensitive third-party details'); }
+        throw new ServiceReadError(429,'600');
+    };
+    DeliveryWorker::run($directory,$origin,$site,$page,$fail);
+    $failed = array_column(Connection::handle($directory,$key,[])['failed_deliveries'],null,'id');
+    checkReady($failed[$item['id']]['retry_allowed'] && $failed[$item['id']]['error'] === 'Delivery processing failed.');
+    checkReady(!$failed[$second['id']]['retry_allowed']);
+    foreach ([['layoutOwner'=>'previous'],['delivery_id'=>'unknown'],['delivery_id'=>$second['id']]] as $overrides) {
+        $rejected = false;
+        try { Connection::handle($directory,$key,$overrides+$manual); } catch (RuntimeException $e) { $rejected = true; }
+        checkReady($rejected);
+    }
+    $queued = Connection::handle($directory,$key,$manual);
+    checkReady($queued['resume_discovery'] && ReadyWake::pending($path));
+    $retried = ReadyWake::drain($path,fn () => DeliveryWorker::run($directory,$origin,$site,$page,fn ($job) => $job['id']));
+    checkReady($retried['items'] === [$item['id']] && $retried['pending'] === 1);
+    checkReady(array_column(Connection::handle($directory,$key,[])['failed_deliveries'],'id') === [$second['id']]);
+    echo "Manual retry resumed the selected delivery and preserved the other service retry deadline.\n";
     echo "Ready authentication, disabled intake, durable retry, concurrent wake and idle discovery passed\n";
 } finally {
     $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($directory,FilesystemIterator::SKIP_DOTS),RecursiveIteratorIterator::CHILD_FIRST);

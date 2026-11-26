@@ -20,7 +20,13 @@ final class ReadyWake
             || ($event['site'] ?? null)!==$state['site_id'] || !is_int($event['version'] ?? null) || $event['version']<1
             || !is_string($event['content_id'] ?? null) || !preg_match('/^[0-9]{1,64}$/D',$event['content_id'])) { return 400; }
         if (empty($state['posting_user_id']) || empty($state['token'])) { return 503; }
-        $path = self::path($directory,$state['base_url'],$state['site_id']);
+        self::signal($directory,$state['base_url'],$state['site_id']);
+        return 202;
+    }
+
+    public static function signal(string $directory,string $origin,string $site): void
+    {
+        $path = self::path($directory,$origin,$site);
         // Atomic replacement gives every accepted wake a generation, even during a discovery pass.
         $tmp = tempnam($directory,'wake-');
         try {
@@ -28,7 +34,6 @@ final class ReadyWake
                 throw new RuntimeException('Could not retain ready notification.');
             }
         } finally { if ($tmp && is_file($tmp)) { unlink($tmp); } }
-        return 202;
     }
 
     public static function pending(string $path): bool

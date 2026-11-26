@@ -20,6 +20,39 @@ final class DeliveryWorker
         return ($retry['generation'] ?? null) === $generation ? ($retry['auth_status'] ?? null) : null;
     }
 
+    public static function failedDeliveries(string $directory,string $origin,string $site): array
+    {
+        $path = self::queueDirectory($directory,$origin,$site).'/queue.json';
+        if (!is_file($path)) { return []; }
+        $queue = json_decode(file_get_contents($path),true,64,JSON_THROW_ON_ERROR);
+        $rows = [];
+        foreach ($queue['pending'] as $id=>$job) {
+            if (!$job['failures']) { continue; }
+            $rows[] = ['id'=>$id,'failures'=>$job['failures'],'due'=>$job['due'],'error'=>$job['error'] ?? 'Delivery processing failed.',
+                'retry_allowed'=>($job['service_due'] ?? $job['due']) <= time()];
+        }
+        return $rows;
+    }
+
+    public static function retry(string $directory,string $origin,string $site,string $id): void
+    {
+        $root = self::queueDirectory($directory,$origin,$site);
+        $path = $root.'/queue.json';
+        if (!is_file($path)) { throw new RuntimeException('This delivery is no longer waiting. Refresh the delivery log.'); }
+        $lock = fopen($root.'/lock','c');
+        if (!$lock) { throw new RuntimeException('Cannot open worker lock.'); }
+        try {
+            if (!flock($lock,LOCK_EX | LOCK_NB)) { throw new RuntimeException('The worker is active. Refresh the delivery log and retry.'); }
+            $state = json_decode(file_get_contents($path),true,64,JSON_THROW_ON_ERROR);
+            $job = $state['pending'][$id] ?? [];
+            if (empty($job['failures'])) { throw new RuntimeException('This delivery is no longer waiting. Refresh the delivery log.'); }
+            if (($job['service_due'] ?? $job['due']) > time()) { throw new RuntimeException('Wait for the service retry deadline.'); }
+            $state['pending'][$id]['due'] = 0;
+            self::save($path,$state);
+            ReadyWake::signal($directory,$origin,$site);
+        } finally { fclose($lock); }
+    }
+
     /** Persist a whole discovery page before processing any item. The admin history uses a separate cursor. */
     public static function run(string $directory, string $origin, string $site, callable $discover, callable $deliver, ?int $now = null, string $generation = ''): array
     {
@@ -93,7 +126,10 @@ final class DeliveryWorker
                     $errors[$id] = $e->getMessage();
                     $job['failures']++;
                     $job['due'] = $now + min(3600,30 * 2 ** min(7,$job['failures']-1));
-                    if ($e instanceof ServiceReadError) { $job['due'] = max($job['due'],$e->retryAt($now)); }
+                    $job['service_due'] = $e instanceof ServiceReadError ? $e->retryAt($now) : 0;
+                    $job['due'] = max($job['due'],$job['service_due']);
+                    $job['error'] = $e instanceof ServiceReadError || ($e::class === RuntimeException::class && dirname($e->getFile()) === __DIR__)
+                        ? mb_substr($e->getMessage(),0,512) : 'Delivery processing failed.';
                     unset($state['pending'][$id]);
                     $state['pending'][$id] = $job;
                 }

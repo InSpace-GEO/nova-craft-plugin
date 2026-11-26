@@ -15,7 +15,7 @@ final class Connection
 
     public static function handle(string $directory, string $key, array $input): array
     {
-        if (!in_array($input['operation'] ?? 'read', ['read','save','refresh'], true)) {
+        if (!in_array($input['operation'] ?? 'read', ['read','save','refresh','retryDelivery'], true)) {
             throw new InvalidArgumentException('Unknown connection operation.');
         }
         return self::transact($directory, $key, $input);
@@ -200,10 +200,17 @@ final class Connection
                     $state['events'][$id] = ['id'=>$id, 'created_at'=>(string)($item['created_at'] ?? ''), 'version'=>(string)($item['content_item_version_id'] ?? '')];
                 }
                 $state['events'] = array_slice($state['events'], -250, null, true);
+            } elseif ($op === 'retryDelivery') {
+                if (($input['layoutOwner'] ?? null) !== $owner || !$state['token'] || empty($state['posting_user_id'])) {
+                    throw new RuntimeException('Refresh the connection and check the posting user before retrying.');
+                }
+                if (self::authStatus($directory,$state) !== null) { throw new RuntimeException('Restore discovery access before retrying a delivery.'); }
+                DeliveryWorker::retry($directory,$state['base_url'],$state['site_id'],(string)($input['delivery_id'] ?? ''));
+                $resumeDiscovery = true;
             } elseif ($op !== 'read') {
                 throw new InvalidArgumentException('Unknown connection operation.');
             }
-            if ($op !== 'read') {
+            if ($op !== 'read' && $op !== 'retryDelivery') {
                 $nonce = random_bytes(24);
                 $bytes = $nonce.sodium_crypto_secretbox(json_encode($state, JSON_THROW_ON_ERROR), $nonce, $key);
                 $tmp = tempnam($directory, 'connection-');
@@ -217,6 +224,9 @@ final class Connection
                 'layoutOwner'=>self::layoutOwner($state['base_url'],$state['site_id']),
                 'publication_mode'=>($state['allow_live_updates'] ?? false) ? 'delivery_updates' : (($state['allow_publish'] ?? false) ? 'delivery' : 'draft'),
                 'discovery_auth_status'=>self::authStatus($directory,$state),'resume_discovery'=>$resumeDiscovery,
+                'can_retry_deliveries'=>!empty($state['token']) && !empty($state['posting_user_id']),
+                'failed_deliveries'=>in_array($op,['read','save','refresh','retryDelivery'],true)
+                    ? DeliveryWorker::failedDeliveries($directory,$state['base_url'],$state['site_id']) : [],
                 'more_history'=>$state['more_history'] ?? false, 'has_secret'=>$state['webhook_secret'] !== '', 'log'=>array_reverse($state['log'] ?? []), 'events'=>array_values($state['events'])];
         } finally {
             flock($lock, LOCK_UN);
