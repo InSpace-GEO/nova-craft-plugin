@@ -36,7 +36,7 @@ try {
         throw new RuntimeException('Ambiguous Craft site bases resolved without a unique owner.');
     }
     $delivery['language'] = explode('-',str_replace('_','-',$site->language))[0];
-    try { DraftWriter::create($dir,['language'=>$delivery['language'].'-ZZ']+$delivery,$plan,(string)$actor->id); throw new LogicException('Accepted a different explicit region.'); }
+    try { DraftWriter::create($dir,['language'=>'und-ZZ']+$delivery,$plan,(string)$actor->id); throw new LogicException('Accepted a different explicit region.'); }
     catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'delivery language')) { throw $e; } }
     $project = Entry::find()->section('atelierprojecten')->slug('keuken-aan-de-tuin')->one();
     $design = DraftWriter::captureExample($project);

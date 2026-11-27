@@ -37,13 +37,23 @@ $actor = (string)Craft::$app->getUsers()->getUserByUsernameOrEmail('editor')->id
 $plan = ['scope'=>[$primary->id,$section->id,$example->typeId,0],'example'=>DraftWriter::captureExample($example),
     'values'=>['title'=>'Studio project'],'omit_on_create'=>[]];
 $translated = ['scope'=>[$regional->id,$section->id,$example->typeId,0],'values'=>['title'=>'Projet en français']]+$plan;
+$requested = in_array('--regional',$argv,true) ? 'en-US' : $primary->language;
+$requestedTranslation = in_array('--regional',$argv,true) ? 'fr-BE' : 'fr';
+$another = clone $regional;
+$another->id = -1;
+$another->language = 'fr-FR';
+if (DraftWriter::acceptsLanguage('fr-BE',$regional,[$primary,$regional,$another])
+    || DraftWriter::acceptsLanguage('fr-BE',$another,[$primary,$another])
+    || !DraftWriter::acceptsLanguage('fr-FR',$another,[$primary,$regional,$another])) {
+    throw new RuntimeException('An ambiguous or different regional site was selected.');
+}
 $url = rtrim($primary->getBaseUrl(),'/').'/atelier/'.$slug;
-$family = ['url_group_id'=>'55','primary_url_id'=>'100','primary_language'=>$primary->language,'primary_url'=>$url];
+$family = ['url_group_id'=>'55','primary_url_id'=>'100','primary_language'=>$requested,'primary_url'=>$url];
 $source = ['id'=>'00000000-0000-4000-8000-000000000001','site_id'=>'00000000-0000-4000-8000-000000000002',
     'client_id'=>'11','domain_id'=>'12','content_item_id'=>'13','version_number'=>1,'url_family'=>$family,
     'url_id'=>'100','content_item_version_id'=>'101','source_sha256'=>str_repeat('e',64),
-    'language'=>$primary->language,'url'=>$url,'publication_status'=>'publish'];
-$member = ['id'=>'00000000-0000-4000-8000-000000000003','content_item_id'=>'20','url_id'=>'200','language'=>'fr',
+    'language'=>$requested,'url'=>$url,'publication_status'=>'publish'];
+$member = ['id'=>'00000000-0000-4000-8000-000000000003','content_item_id'=>'20','url_id'=>'200','language'=>$requestedTranslation,
     'url'=>rtrim($regional->getBaseUrl(),'/').'/atelier/'.$slug]+$source;
 if (in_array('--legacy',$argv,true)) { unset($source['url_family']); }
 $directory = sys_get_temp_dir().'/'.$slug;
@@ -59,6 +69,8 @@ try {
             || DraftWriter::create($directory,$delivery,$design,$actor,true) !== $id) { throw new RuntimeException('Localized replay or native route mismatch.'); }
     }
     $updated = ['id'=>'00000000-0000-4000-8000-000000000004','content_item_version_id'=>'202','version_number'=>2]+$member;
+    try { DraftWriter::create($directory,['language'=>'fr-CA']+$updated,$translated,$actor,true,true); throw new LogicException('A new region claimed an existing entry.'); }
+    catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'delivery language')) { throw $e; } }
     $revision = DraftWriter::create($directory,$updated,['values'=>['title'=>'Projet révisé']]+$translated,$actor,true,true);
     if ($revision !== (string)$created[1]->id || Entry::find()->id($revision)->siteId($regional->id)->one()?->title !== 'Projet révisé'
         || Entry::find()->id($created[0]->id)->siteId($primary->id)->one()?->title !== 'Studio project') {

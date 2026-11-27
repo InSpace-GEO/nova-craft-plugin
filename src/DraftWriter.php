@@ -49,6 +49,20 @@ final class DraftWriter
         return $owner === $siteId;
     }
 
+    public static function acceptsLanguage(string $language,\craft\models\Site $site,array $sites): bool
+    {
+        $language = strtolower(str_replace('_','-',$language));
+        $native = strtolower(str_replace('_','-',$site->language));
+        if (in_array($language,[$native,explode('-',$native)[0]],true)) { return true; }
+        if (!preg_match('/^([a-z]{2,3})-(?:[a-z]{2}|[0-9]{3})$/D',$language,$parts) || $parts[1] !== $native) { return false; }
+        foreach ($sites as $other) {
+            if ($other->id !== $site->id && explode('-',strtolower(str_replace('_','-',$other->language)))[0] === $native) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public static function captureExample(Entry $entry): ?array
     {
         $sources = [];
@@ -217,8 +231,7 @@ final class DraftWriter
         $matches = [];
         foreach ($sites as $site) {
             if ($site->id === $example->siteId || !$site->hasUrls) { continue; }
-            $language = strtolower(str_replace('_','-',$site->language));
-            if (!in_array(strtolower($family['primary_language']),[$language,explode('-',$language)[0]],true)) { continue; }
+            if (!self::acceptsLanguage($family['primary_language'],$site,$sites)) { continue; }
             $base = rtrim($site->getBaseUrl(),'/').'/';
             $primary = $family['primary_url'];
             if (!preg_match('~^https?://~i',$primary)) {
@@ -244,10 +257,13 @@ final class DraftWriter
             $record = json_decode(file_get_contents($path),true,flags:JSON_THROW_ON_ERROR);
             if (empty($record['committed'])) { throw new WaitingForOriginal($family); }
             $entry = Entry::find()->uid($record['uid'])->siteId($siteId)->drafts(null)->status(null)->one();
+            $native = strtolower(str_replace('_','-',$entry?->getSite()->language ?? ''));
             if (!$entry || $entry->uri !== $uri || $entry->sectionId != $example->sectionId || $entry->typeId != $example->typeId
                 || !$entry->canView($actor) || !$actor->can('editSite:'.$entry->getSite()->uid)
                 || (!$entry->getIsUnpublishedDraft() && (!$entry->getIsCanonical() || $entry->getStatus() !== Entry::STATUS_LIVE))
-                || isset($record['original_uid']) || (isset($record['language']) && $record['language'] !== strtolower($family['primary_language']))) {
+                || isset($record['original_uid']) || (isset($record['language'])
+                    ? $record['language'] !== strtolower($family['primary_language'])
+                    : !in_array(strtolower($family['primary_language']),[$native,explode('-',$native)[0]],true))) {
                 throw new RuntimeException('The retained original entry no longer matches its URL family.');
             }
             self::pinOriginal($path,$record,$family['url_group_id'],$record['owner'],$url,strtolower($family['primary_language']));
@@ -256,10 +272,10 @@ final class DraftWriter
 
     private static function bindFamily(string $path,array &$record,array $delivery,?string $group,array $owner,string $url,string $language,Entry $example,User $actor): void
     {
+        $record['language'] = $language;
         $family = $delivery['url_family'] ?? null;
         if ($group !== null || $family === null) {
             if (isset($record['original_uid'])) { throw new RuntimeException('The localized entry requires its original URL family.'); }
-            $record['language'] = $language;
             self::pinOriginal($path,$record,$group,$owner,$url,$language);
             return;
         }
@@ -273,11 +289,12 @@ final class DraftWriter
         $saved = json_decode(file_get_contents(dirname($path).'/'.$pin['destination']),true,flags:JSON_THROW_ON_ERROR);
         if (empty($saved['committed'])) { throw new WaitingForOriginal($family); }
         $original = Entry::find()->uid($pin['uid'])->site('*')->drafts(null)->status(null)->one();
+        $sites = Craft::$app->getSites()->getAllSites(false);
         if (!$original || $original->siteId == $example->siteId || $original->sectionId != $example->sectionId || $original->typeId != $example->typeId
             || $saved['owner'] !== $pin['owner'] || $saved['uid'] !== $original->uid || $saved['url_group_id'] !== $family['url_group_id']
             || (!$original->getIsUnpublishedDraft() && (!$original->getIsCanonical() || $original->getStatus() !== Entry::STATUS_LIVE))
             || rtrim($original->getSite()->getBaseUrl(),'/').'/'.$original->uri !== $pin['url']
-            || !self::siteOwnsUrl($original->siteId,$pin['url'],Craft::$app->getSites()->getAllSites(false))
+            || !self::siteOwnsUrl($original->siteId,$pin['url'],$sites) || !self::acceptsLanguage($pin['language'],$original->getSite(),$sites)
             || !$original->canView($actor) || !$actor->can('editSite:'.$original->getSite()->uid)) {
             throw new RuntimeException('The original entry, its site or its posting permissions changed.');
         }
@@ -349,7 +366,7 @@ final class DraftWriter
         }
         $language = strtolower(str_replace('_','-',(string)($delivery['language'] ?? '')));
         $nativeLanguage = strtolower(str_replace('_','-',$example->getSite()->language));
-        if (!in_array($language,[$nativeLanguage,explode('-',$nativeLanguage)[0]],true)) {
+        if (!self::acceptsLanguage($language,$example->getSite(),Craft::$app->getSites()->getAllSites(false))) {
             throw new RuntimeException('The delivery language does not match the Craft site of this layout.');
         }
         if ($example->getSection()->type !== Section::TYPE_CHANNEL
@@ -422,6 +439,12 @@ final class DraftWriter
             if (is_file($path)) {
                 $record = json_decode(file_get_contents($path),true,flags:JSON_THROW_ON_ERROR);
                 if (isset($record['owner']) && $record['owner'] !== $owner) { throw new RuntimeException('This URL belongs to another source.'); }
+                // Older records predate regional fallback and could only have used the native locale or its base.
+                $previousLanguage = $record['language'] ?? $nativeLanguage;
+                $aliases = [$nativeLanguage,explode('-',$nativeLanguage)[0]];
+                if ($language !== $previousLanguage && (!in_array($language,$aliases,true) || !in_array($previousLanguage,$aliases,true))) {
+                    throw new RuntimeException('The retained entry belongs to another delivery language.');
+                }
                 $existing = Entry::find()->uid($record['uid'])->siteId($siteId)->drafts(null)->status(null)->one();
                 if ($record['identity'] !== $identity || isset($record['pending'])) {
                     if (!$existing || empty($record['committed']) || ($record['owner'] ?? null) !== $owner ||
