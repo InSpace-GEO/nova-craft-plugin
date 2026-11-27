@@ -211,6 +211,7 @@ function setupRules(form) {
   const type = shell.querySelector('[data-type]');
   const purpose = form.elements.purpose;
   const instructions = form.elements.instructions;
+  const templateInstructions = form.elements.templateInstructions;
   const required = form.querySelector('[data-require-value]');
   const label = form.elements.customPurpose;
   const save = form.querySelector('[data-save-layout]');
@@ -307,7 +308,7 @@ function setupRules(form) {
     return model.revision ? 'Saved layout · Revision ' + model.revision : 'New layout.';
   }
   function updateEditStatus() {
-    model.edited = Object.keys(model.changes).length > 0 || Object.keys(model.repairs).length > 0;
+    model.edited = model.templateInstructions !== model.savedInstructions || Object.keys(model.changes).length > 0 || Object.keys(model.repairs).length > 0;
     updateLeaveWarning();
     status.textContent = model.edited ? 'Unsaved layout changes.' : savedLayoutStatus();
   }
@@ -443,10 +444,11 @@ function setupRules(form) {
   async function load(operation = 'read') {
     if (!entry.value || shell.dataset.step !== '3') return;
     let identity = scope();
-    if (operation === 'read' && edits.has(identity) && (edits.get(identity).busy || Object.keys(edits.get(identity).changes).length || Object.keys(edits.get(identity).repairs).length)) {
+    if (operation === 'read' && edits.has(identity) && (edits.get(identity).busy || edits.get(identity).edited || Object.keys(edits.get(identity).changes).length || Object.keys(edits.get(identity).repairs).length)) {
       ticket++;
       active = identity;
       model = edits.get(identity);
+      templateInstructions.value = model.templateInstructions;
       showMatrixFields(model.matrixLabels);
       form.dispatchEvent(new CustomEvent('nova-preview-values', {detail:model.previewValues}));
       renderField();
@@ -456,7 +458,7 @@ function setupRules(form) {
       form.querySelector('[data-rule-inputs]').disabled = save.disabled;
       reload.hidden = !model.conflict;
       status.textContent = model.conflict ? 'A newer layout revision exists. Reload before saving.' :
-        (Object.keys(model.changes).length || Object.keys(model.repairs).length) ? 'Unsaved layout changes.' : savedLayoutStatus();
+        (model.edited || Object.keys(model.changes).length || Object.keys(model.repairs).length) ? 'Unsaved layout changes.' : savedLayoutStatus();
       return;
     }
     const seq = ++ticket;
@@ -483,6 +485,7 @@ function setupRules(form) {
         data.set('replaceExample','1');
       }
       data.set('changes', JSON.stringify(previous.changes));
+      data.set('templateInstructions', previous.templateInstructions);
       data.set('repairs', JSON.stringify(previous.repairs));
     }
     if (form.dataset.ruleAction) data.set('action', form.dataset.ruleAction);
@@ -510,7 +513,7 @@ function setupRules(form) {
         throw new Error(reason);
       }
       if (!Number.isInteger(result.revision) || !result.purposes || !result.fields) throw new Error();
-      const next = {differentExample:result.differentExample, revision:result.revision, purposes:result.purposes, requiredFields:result.requiredFields || [], fields:result.fields, previewValues:result.previewValues, changes:Object.create(null), repairs:Object.create(null)};
+      const next = {templateInstructions:result.templateInstructions || '', savedInstructions:result.templateInstructions || '', differentExample:result.differentExample, revision:result.revision, purposes:result.purposes, requiredFields:result.requiredFields || [], fields:result.fields, previewValues:result.previewValues, changes:Object.create(null), repairs:Object.create(null)};
       if (!result.revision) {
         for (const handle of Object.keys(result.purposes)) {
           const source = seoSource(handle);
@@ -531,6 +534,7 @@ function setupRules(form) {
       updateLeaveWarning();
       if (active !== identity) return;
       model = next;
+      templateInstructions.value = model.templateInstructions;
       showMatrixFields(model.matrixLabels);
       form.dispatchEvent(new CustomEvent('nova-preview-values', {detail:model.previewValues}));
       renderField();
@@ -552,6 +556,11 @@ function setupRules(form) {
     }
   }
   required.onchange = purpose.onchange = edit;
+  templateInstructions.oninput = () => {
+    if (!model) return;
+    model.templateInstructions = templateInstructions.value;
+    updateEditStatus();
+  };
   label.oninput = instructions.oninput = edit;
   field.addEventListener('change', renderField);
   entry.addEventListener('change', () => { model = null; search.value = ''; filter.value = ''; renderOverview(); load(); });
@@ -568,7 +577,7 @@ function setupRules(form) {
   save.onclick = () => load('saveLayout');
   const sync = form.querySelector('[data-sync-layout]');
   async function synchronize(prefix) {
-    if (!model?.revision || model.differentExample || model.conflict || model.busy || Object.keys(model.changes).length || Object.keys(model.repairs).length) {
+    if (!model?.revision || model.differentExample || model.conflict || model.busy || model.edited || Object.keys(model.changes).length || Object.keys(model.repairs).length) {
       status.textContent = 'Save this layout before synchronizing it.';
       return;
     }

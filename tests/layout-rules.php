@@ -90,6 +90,21 @@ try {
     LayoutRules::handle($dir,$legacyScope,'seoTitle',['purpose'=>'content']+$save,$inventory);
     $legacy = LayoutRules::handle($dir,$legacyScope,'seoTitle',$request,$inventory)['template'];
     check($legacy['definition']['fields'][0]['purpose'] === 'Rich text' && $legacy['mapping']['source_hints'][0]['source_fields'] === ['content'], 'Legacy SEO binding changed.');
+    $context = fn ($request) => LayoutRules::handle($dir,['context-example'],'heading',$request + $read);
+    $context($save);
+    $project = ['operation'=>'project','name'=>'Context'];
+    $batchContext = ['operation'=>'saveLayout','revision'=>'1','changes'=>'{}','templateInstructions'=>'Use Belgian Dutch.'];
+    check($context($project)['template']['definition']['instructions'] === ['mode'=>'inherit','text'=>''], 'Legacy template instructions changed.');
+    check($context($batchContext)['revision'] === 2, 'Context-only edit did not create a revision.');
+    check($context($read)['templateInstructions'] === 'Use Belgian Dutch.', 'Saved instructions missing from editor.');
+    check($context($project)['template']['definition']['instructions'] === ['mode'=>'set','text'=>'Use Belgian Dutch.'], 'Instructions missing from sync.');
+    check($context($batchContext)['conflict'], 'Stale template context was accepted.');
+    try {
+        $context(['revision'=>'2','templateInstructions'=>str_repeat(chr(195).chr(169),4001)] + $batchContext);
+        throw new LogicException('Oversize template instructions accepted.');
+    } catch (InvalidArgumentException $expected) {}
+    check($context(['revision'=>'2','templateInstructions'=>''] + $batchContext)['revision'] === 3, 'Clearing template instructions failed.');
+    check($context($project)['template']['definition']['instructions']['mode'] === 'inherit', 'Cleared context still synchronized.');
     $sourceA = ['local-design','example-a'];
     $sourceB = ['local-design','example-b'];
     $design = fn ($source,$input) => LayoutRules::handle($dir,$source,'heading',$input,null,shareDesign:true);

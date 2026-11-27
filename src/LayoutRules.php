@@ -109,7 +109,7 @@ final class LayoutRules
             throw new InvalidArgumentException('A synchronized layout needs between one and 500 mapped destinations.');
         }
         $template = ['name'=>trim($name), 'page_type'=>$type, 'enabled'=>true,
-            'definition'=>['version'=>3, 'instructions'=>['mode'=>'inherit','text'=>''], 'fields'=>$destinations,'groups'=>[]],
+            'definition'=>['version'=>3, 'instructions'=>['mode'=>($layout['templateInstructions'] ?? '') === '' ? 'inherit' : 'set','text'=>$layout['templateInstructions'] ?? ''], 'fields'=>$destinations,'groups'=>[]],
             'mapping'=>['version'=>3, 'source_hints'=>$hints]];
         if (strlen(json_encode($template, JSON_THROW_ON_ERROR)) > 262144) {
             throw new InvalidArgumentException('This layout exceeds the posting-service template size limit.');
@@ -226,8 +226,18 @@ final class LayoutRules
                         throw new InvalidArgumentException('Choose the whole formatted field or its individual elements.');
                     }
                 }
-                if ($switchExample || $next !== $layout['fields'] || ($operation === 'saveLayout' && $layout['revision'] === 0)) {
+                $savedInstructions = $layout['templateInstructions'] ?? '';
+                $templateInstructions = $savedInstructions;
+                if ($operation === 'saveLayout' && array_key_exists('templateInstructions', $input)) {
+                    $text = $input['templateInstructions'];
+                    if (!is_string($text) || strlen($text) > 8000) {
+                        throw new InvalidArgumentException('Template instructions must fit within 8000 UTF-8 bytes.');
+                    }
+                    $templateInstructions = trim($text);
+                }
+                if ($templateInstructions !== $savedInstructions || $switchExample || $next !== $layout['fields'] || ($operation === 'saveLayout' && $layout['revision'] === 0)) {
                     $layout['fields'] = $next;
+                    $layout['templateInstructions'] = $templateInstructions;
                     if ($design !== null) { $layout['source'] = $scope; }
                     ++$layout['revision'];
                     $file = sprintf('%s/revision-%012d.json', $directory, $layout['revision']);
@@ -244,7 +254,7 @@ final class LayoutRules
             } elseif (($input['operation'] ?? '') !== 'read') {
                 throw new InvalidArgumentException('Unknown layout operation.');
             }
-            return ['differentExample'=>$switchExample && $layout['source'] !== $scope, 'revision' => $layout['revision'], 'rule' => $layout['fields'][$field] ?? null, 'mappedFields' => array_keys(array_filter($layout['fields'], fn ($rule) => $rule['purpose'] !== 'omit')),
+            return ['differentExample'=>$switchExample && $layout['source'] !== $scope, 'revision' => $layout['revision'], 'templateInstructions' => $layout['templateInstructions'] ?? '', 'rule' => $layout['fields'][$field] ?? null, 'mappedFields' => array_keys(array_filter($layout['fields'], fn ($rule) => $rule['purpose'] !== 'omit')),
                 'omittedFields' => array_keys(array_filter($layout['fields'], fn ($rule) => $rule['purpose'] === 'omit')),
                 'requiredFields' => array_keys(array_filter($available,fn ($optional) => !$optional)),
                 'fields' => $layout['fields'], 'purposes' => array_combine(array_keys($available),

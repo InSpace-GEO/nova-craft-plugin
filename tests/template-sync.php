@@ -40,11 +40,15 @@ try {
     checked($first['template_revision'] === 1 && $first === $sync($projection));
     $state = json_decode(file_get_contents($file),true);
     checked($state['settings'] === ['defaults'=>['informative'=>$other,'service'=>$first['template_id']],'routes'=>[$route],'revision'=>4]);
-    LayoutRules::handle("$dir/layouts",$scope,'intro',['revision'=>'1','required'=>true,'instructions'=>'Use the local service name.']+$rules);
+    LayoutRules::handle("$dir/layouts",$scope,'intro',['revision'=>'1','operation'=>'saveLayout','templateInstructions'=>'Use Belgian Dutch.',
+        'changes'=>json_encode(['intro'=>['purpose'=>'intro','required'=>true,'instructions'=>'Use the local service name.']])]+$rules);
     $updated = LayoutRules::handle("$dir/layouts",$scope,'intro',$project);
     $updated['template']['definition']['fields'][0]['constraints'] = ['max_length'=>4];
     $updated += ['design'=>$design,'source'=>$scope];
     checked($sync($updated)['template_revision'] === 2);
+    $remote = json_decode(file_get_contents($file),true)['template']['definition'];
+    checked($remote['instructions'] === ['mode'=>'set','text'=>'Use Belgian Dutch.']);
+    checked($remote['fields'][0]['instructions'] === 'Use the local service name.');
     try { $sync($projection); throw new LogicException('Older layout overwrote a newer synchronized layout'); }
     catch (RuntimeException $e) { checked(str_contains($e->getMessage(),'newer local layout')); }
     $field = $projection['template']['definition']['fields'][0];
