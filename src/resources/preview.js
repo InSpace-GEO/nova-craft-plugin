@@ -449,12 +449,24 @@ function setupRules(form) {
       if (focused === handle) select.focus({preventScroll:true});
     }
   }
-  function renderSeo() {
+  function customSeoField(handle) {
+    const allowed = model.purposes[handle];
+    return handle !== 'title' && handle !== 'slug' && allowed && Object.hasOwn(allowed,'title') && Object.hasOwn(allowed,'meta_description');
+  }
+  function renderSeo(focusHandle) {
     seo.replaceChildren();
+    const available = [];
     for (const dest of field.options) {
-      const source = model.seoSources[dest.value];
-      if (!source) continue;
       const handle = dest.value;
+      if (!Object.hasOwn(model.purposes,handle)) continue;
+      const customField = customSeoField(handle);
+      const detected = model.seoSources[handle];
+      const current = rule(handle).purpose;
+      const source = customField && ['title','meta_description'].includes(current) ? current : detected;
+      if (!source) {
+        if (customField && current === 'unmapped') available.push(dest);
+        continue;
+      }
       const row = document.createElement('div');
       const title = document.createElement('label');
       const enabled = document.createElement('input');
@@ -474,10 +486,47 @@ function setupRules(form) {
         if (field.value === handle) renderField();
         else renderOverview();
       };
-      enabled.onchange = update;
+      enabled.onchange = () => {
+        update();
+        if (!enabled.checked && source !== detected) renderSeo(handle);
+      };
       text.oninput = update;
       row.append(title, guidance);
       seo.append(row);
+      if (focusHandle === handle) enabled.focus();
+    }
+    for (const handle of missingFields()) {
+      const source = model.fields[handle].purpose;
+      if (!['title','meta_description'].includes(source)) continue;
+      const review = document.createElement('button');
+      review.type = 'button';
+      review.className = 'nova-button-text';
+      review.textContent = 'Review missing field · ' + handle + ' ← NOVA ' + source;
+      review.onclick = () => focusRepair(handle);
+      seo.append(review);
+    }
+    if (available.length) {
+      const destination = document.createElement('select');
+      destination.setAttribute('aria-label','Custom field for SEO');
+      destination.add(new Option('Choose a custom field',''));
+      for (const option of available) destination.add(new Option(option.textContent,option.value));
+      const source = document.createElement('select');
+      source.setAttribute('aria-label','NOVA metadata source');
+      source.add(new Option('SEO title','title'));
+      source.add(new Option('Meta description','meta_description'));
+      const add = document.createElement('button');
+      add.type = 'button';
+      add.className = 'nova-button-text';
+      add.textContent = 'Add SEO mapping';
+      add.disabled = true;
+      destination.onchange = () => { add.disabled = !destination.value; };
+      add.onclick = () => {
+        dirty(destination.value,{purpose:source.value,instructions:''});
+        renderField();
+        renderSeo(destination.value);
+      };
+      seo.append(destination,source,add);
+      if (available.some(option=>option.value === focusHandle)) destination.focus();
     }
     if (!seo.children.length) seo.textContent = 'This design exposes no supported SEO title or meta description fields.';
   }
@@ -487,7 +536,7 @@ function setupRules(form) {
     if (value.purpose === 'custom') value.label = label.value;
     dirty(field.value, value);
     renderField();
-    if (model.seoSources[field.value]) renderSeo();
+    if (model.seoSources[field.value] || customSeoField(field.value)) renderSeo();
   }
   async function load(operation = 'read') {
     if (!entry.value || shell.dataset.step !== '3') return;
