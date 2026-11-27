@@ -70,7 +70,8 @@
     <section class="nova-editor">
       <header class="nova-head"><h2>{{ section.name }} · {{ entryType.name }}</h2></header>
       {% if (editable|length or relations|length or linkLabels|length or entryType.hasTitleField or fields|filter(f => className(f) == 'craft\\fields\\Matrix')|length) and examples|length %}
-      <form method="post" data-nova-preview class="nova-workspace" data-rule-url="{{ cpUrl('nova') }}" data-rule-action="nova/draft/rule">
+      <form method="post" data-nova-preview class="nova-workspace" data-rule-url="{{ cpUrl('nova') }}" data-rule-action="nova/draft/rule"
+            data-csrf-name="{{ craft.app.request.csrfParam }}" data-csrf-error="{{ 'Unable to verify your data submission.'|t('yii') }}">
         {{ csrfInput() }}
         {{ hiddenInput('siteId', mappingSite.id) }}
         <div class="nova-controls">

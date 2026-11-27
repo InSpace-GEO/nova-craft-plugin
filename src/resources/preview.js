@@ -211,6 +211,31 @@ function setupWizard(shell) {
 }
 
 function setupRules(form) {
+  let renewSession = false;
+  async function requestLayout(data) {
+    const expired = 'Your admin session needs to be renewed. Sign in again in another tab, then retry here. Your edits are still in this tab.';
+    if (renewSession) {
+      const page = await fetch(location.href,{cache:'no-store',mode:'same-origin'});
+      const documentCopy = new DOMParser().parseFromString(await page.text(),'text/html');
+      const fresh = documentCopy.querySelector('form.nova-workspace');
+      const name = form.dataset.csrfName;
+      const token = fresh?.elements.namedItem(name)?.value;
+      if (!token) throw Error(expired);
+      form.elements.namedItem(name).value = token;
+      data.set(name,token);
+      renewSession = false;
+    }
+    const response = await fetch(form.dataset.ruleUrl,{method:'POST',body:data,mode:'same-origin',
+      headers:{Accept:'application/json','X-Requested-With':'XMLHttpRequest'}});
+    const result = await response.json().catch(() => null);
+    const staleToken = response.status === 400 && typeof result?.message === 'string' &&
+      (result.message === 'Unable to verify your data submission.' || result.message === form.dataset.csrfError);
+    if (response.status === 401 || response.status === 419 || staleToken) {
+      renewSession = true;
+      throw Error(expired);
+    }
+    return {response,result};
+  }
   const shell = form.closest('[data-nova-wizard]');
   const entry = form.querySelector('select');
   const field = form.elements.field;
@@ -496,9 +521,7 @@ function setupRules(form) {
     reload.hidden = true;
     status.textContent = saving ? 'Saving layout…' : 'Loading layout…';
     try {
-      const response = await fetch(form.dataset.ruleUrl, {method:'POST', body:data, credentials:'same-origin',
-        headers:{Accept:'application/json','X-Requested-With':'XMLHttpRequest'}});
-      const result = await response.json().catch(() => null);
+      const {response,result} = await requestLayout(data);
       if (saving && result?.conflict && (response.ok || response.status === 409)) {
         previous.conflict = true;
         if (active === identity) {
@@ -592,10 +615,8 @@ function setupRules(form) {
     sync.disabled = sectionSync.disabled = true;
     status.textContent = 'Synchronizing the saved layout…';
     try {
-      const response = await fetch(form.dataset.ruleUrl,{method:'POST',body:data,credentials:'same-origin',
-        headers:{Accept:'application/json','X-Requested-With':'XMLHttpRequest'}});
-      const result = await response.json();
-      if (!response.ok || !result.template_id) throw Error(result.error || 'Could not synchronize the layout.');
+      const {response,result} = await requestLayout(data);
+      if (!response.ok || !result?.template_id) throw Error(result?.error || 'Could not synchronize the layout.');
       if (scope() === identity) {
         status.textContent = 'Synchronized layout revision ' + result.layout_revision + ' · Template revision ' + result.template_revision;
         if (prefix) status.textContent += ' · ' + prefix;
