@@ -5,6 +5,28 @@ use RuntimeException;
 
 final class TemplateSync
 {
+    public static function sectionRoute(\craft\elements\Entry $entry, ?array &$capture = null): ?array
+    {
+        $section = $entry->getSection();
+        $settings = $section->getSiteSettings()[$entry->siteId] ?? null;
+        if ($section->type !== \craft\models\Section::TYPE_CHANNEL || !$settings?->hasUrls
+            || !preg_match('~^((?:[A-Za-z0-9_-]+/)+)\{slug\}$~D',(string)$settings->uriFormat,$match)) { return null; }
+        $base = rtrim($entry->getSite()->getBaseUrl(),'/');
+        if ($entry->getUrl() !== $base.'/'.$match[1].$entry->slug
+            || !DraftWriter::siteOwnsUrl($entry->siteId,$entry->getUrl(),\Craft::$app->getSites()->getAllSites(false))) { return null; }
+        if (!DraftWriter::writesToSingleSite($entry)) {
+            if ($section->propagationMethod !== \craft\enums\PropagationMethod::Custom) { return null; }
+            // A captured design creates a fresh entry with its own native site assignments.
+            $capture ??= DraftWriter::captureExample($entry);
+            $target = new \craft\elements\Entry(['sectionId'=>$entry->sectionId,'typeId'=>$entry->typeId,'siteId'=>$entry->siteId]);
+            if ($capture === null || !DraftWriter::writesToSingleSite($target)) { return null; }
+        }
+        $path = parse_url($base,PHP_URL_PATH) ?? '';
+        if (!preg_match('~^(?:/[A-Za-z0-9_-]+)*$~D',$path)) { return null; }
+        $prefix = $path.'/'.$match[1];
+        return strlen($prefix) <= 512 ? ['path_prefix'=>$prefix,'installation_path'=>$path.'/'] : null;
+    }
+
     private static function store(string $path, array $data): void
     {
         $bytes = json_encode($data, JSON_THROW_ON_ERROR);

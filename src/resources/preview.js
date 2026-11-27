@@ -147,7 +147,13 @@ function setupWizard(shell) {
   const choices = destination.querySelector('.nova-choices');
   choices.replaceChildren();
   let active = editors.find(editor => editor.querySelector('form'));
-  if (!active) return;
+  const site = destination.querySelector('[data-mapping-site]');
+  if (site) site.addEventListener('change', () => {
+    const url = site.value;
+    // Keep the displayed site correct if the user cancels the unsaved-changes prompt.
+    site.selectedIndex = [...site.options].findIndex(option => option.defaultSelected);
+    window.location.assign(url);
+  });
   let furthest = 1;
   function render(step) {
     shell.dataset.step = step;

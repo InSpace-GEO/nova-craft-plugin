@@ -72,6 +72,8 @@ Use `--deliver-draft` with the same selected UUID and posting user to report int
 
 For a channel configured to save entries only in their creation site, a localized delivery uses the same captured entry type and section on the Craft site that owns its URL. If the translation arrives first, **NOVA connection** shows it waiting for the original. Processing resumes automatically when the original is delivered. The plugin retains the link between the two independent Craft entries and checks it on later deliveries.
 
+On multisite installations, choose the Craft site in the first layout step to load its examples, preview URLs and section routes. In channels where editors choose the sites for each entry, a captured example can be shared. Each delivery creates its own entry on the selected site. If an editor later shares that delivered entry across sites, a subsequent update requires review.
+
 Use the ready notification URL from **NOVA connection** when registering the site in posting-service. Save the matching signing secret and a posting user with native editing permissions. The webhook starts discovery after acknowledging the signed notification. To resume after a process interruption or retry a temporary service failure without another webhook, run the plugin’s `bin/inspect-deliveries.php --listen-ready` under a process supervisor from the CMS root. The listener checks local state while idle. For a pending notification, it starts a worker when the earliest delivery or discovery retry is due. An authenticated notification wakes discovery using the saved service origin, token and cursor. **202 Accepted** confirms receipt of the notification. Delivery receipts report the subsequent native write.
 
 

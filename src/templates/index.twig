@@ -2,6 +2,11 @@
 {% set title = "NOVA field mapping" %}
 {% do view.registerAssetBundle('InSpace\\NovaCraft\\PreviewAsset') %}
 {% block content %}
+{% set editableSites = craft.app.sites.editableSites %}
+{% set requestedSite = craft.app.request.getQueryParam('novaSite') %}
+{% set currentSite = craft.app.sites.currentSite %}
+{% set mappingSite = editableSites|filter(site => site.handle == requestedSite)|first
+    ?: (editableSites|filter(site => site.id == currentSite.id)|first ?: editableSites|first) %}
 <div class="nova-publishing-app" data-nova-wizard>
   <header class="nova-brand-header"><span class="nova-wordmark" role="img" aria-label="InSpace"></span><div class="nova-brand-product"><span class="nova-brand-title">NOVA Publishing</span><span class="nova-brand-caption">Craft CMS</span></div></header>
   <nav class="nova-panel-nav" aria-label="NOVA settings"><button type="button" data-panel="layout" aria-pressed="true">Layout setup</button><button type="button" data-panel="connection" aria-pressed="false">NOVA connection</button></nav>
@@ -46,6 +51,11 @@
   </nav>
   <section data-destination hidden class="nova-destination">
     <h3>Destination &amp; approach</h3><p>Choose where the content belongs. A static template uses the fields of an existing page or entry.</p>
+    {% if editableSites|length > 1 %}
+      <label class="nova-type">Craft site<select data-mapping-site>
+        {% for site in editableSites %}<option value="{{ cpUrl('nova', {novaSite: site.handle}) }}" {{ site.id == mappingSite.id ? 'selected' }}>{{ site.name }} ({{ site.language }})</option>{% endfor %}
+      </select></label>
+    {% endif %}
     <label class="nova-type">NOVA content type<select data-type><option value="service">Service</option><option value="informative">Informative</option><option value="category">Category</option></select></label>
     <div class="nova-choices"></div>
   </section>
@@ -55,13 +65,13 @@
     {% set linkLabels = fields|filter(f => className(f) == 'craft\\fields\\Link' and f.showLabelField) %}
     {% set relations = fields|filter(f => className(f) in ['craft\\fields\\Entries','craft\\fields\\Categories','craft\\fields\\Assets']) %}
     {% set editable = fields|filter(f => className(f) in ['craft\\fields\\PlainText','craft\\fields\\Email','craft\\ckeditor\\Field'] or (className(f) == 'craft\\fields\\Link' and ('url' in f.types or f.linkTypes|keys == ['email']))) %}
-    {% set examples = craft.entries.editable().siteId(craft.app.sites.currentSite.id).sectionId(section.id).typeId(entryType.id).limit(100).all() %}
+    {% set examples = mappingSite ? craft.entries.editable().siteId(mappingSite.id).sectionId(section.id).typeId(entryType.id).limit(100).all() : [] %}
     <section class="nova-editor">
       <header class="nova-head"><h2>{{ section.name }} · {{ entryType.name }}</h2></header>
       {% if (editable|length or relations|length or linkLabels|length or entryType.hasTitleField or fields|filter(f => className(f) == 'craft\\fields\\Matrix')|length) and examples|length %}
       <form method="post" data-nova-preview class="nova-workspace" data-rule-url="{{ cpUrl('nova') }}" data-rule-action="nova/draft/rule">
         {{ csrfInput() }}
-        {{ hiddenInput('siteId', craft.app.sites.currentSite.id) }}
+        {{ hiddenInput('siteId', mappingSite.id) }}
         <div class="nova-controls">
           <label class="nova-example-picker">Example entry<select name="entryId" required>
           {% for entry in examples %}<option value="{{ entry.id }}" data-url="{{ entry.url }}">{{ entry.title ?: (entry.uri ?: ('Entry ' ~ entry.id)) }}</option>{% endfor %}

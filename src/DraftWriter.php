@@ -63,6 +63,11 @@ final class DraftWriter
         return true;
     }
 
+    public static function writesToSingleSite(Entry $entry): bool
+    {
+        return array_column(ElementHelper::supportedSitesForElement($entry),'siteId') === [(int)$entry->siteId];
+    }
+
     public static function captureExample(Entry $entry): ?array
     {
         $sources = [];
@@ -370,7 +375,7 @@ final class DraftWriter
             throw new RuntimeException('The delivery language does not match the Craft site of this layout.');
         }
         if ($example->getSection()->type !== Section::TYPE_CHANNEL
-            || array_column(ElementHelper::supportedSitesForElement($example),'siteId') !== [(int)$siteId]) {
+            || !self::writesToSingleSite($example)) {
             throw new RuntimeException('The layout requires a channel that writes to the selected Craft site only.');
         }
         $url = $delivery['url'] ?? null;
@@ -451,6 +456,9 @@ final class DraftWriter
                         $delivery['version_number'] <= $record['version'] || $record['identity'][3] === $identity[3] ||
                         (isset($record['pending']) && $record['pending']['identity'] !== $identity)) {
                         throw new RuntimeException('Another version owns this target or requires recovery.');
+                    }
+                    if (!self::writesToSingleSite($existing)) {
+                        throw new RuntimeException('This entry is now shared across Craft sites. Review its site assignments before updating it.');
                     }
                     $live = $existing->getIsCanonical() && $existing->getStatus() === Entry::STATUS_LIVE;
                     $state = $live ? 'publish' : 'draft';

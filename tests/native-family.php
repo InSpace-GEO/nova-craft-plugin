@@ -21,13 +21,16 @@ if (!$regional) {
 }
 $entries = Craft::$app->getEntries();
 $example = Entry::find()->section('zonadvies')->slug('screens')->one();
-$section = $entries->getSectionByHandle('atelierInternational');
+$custom = in_array('--custom-sites',$argv,true);
+$handle = $custom ? 'atelierSelections' : 'atelierInternational';
+$prefix = $custom ? 'projets' : 'atelier';
+$section = $entries->getSectionByHandle($handle);
 if (!$section) {
-    $section = new Section(['name'=>'Atelier international','handle'=>'atelierInternational','type'=>Section::TYPE_CHANNEL,'propagationMethod'=>PropagationMethod::None]);
+    $section = new Section(['name'=>$custom ? 'Atelier par site' : 'Atelier international','handle'=>$handle,'type'=>Section::TYPE_CHANNEL,'propagationMethod'=>$custom ? PropagationMethod::Custom : PropagationMethod::None]);
     $section->setEntryTypes([$example->getType()]);
     $settings = [];
     foreach ([$primary,$regional] as $site) {
-        $settings[] = new Section_SiteSettings(['siteId'=>$site->id,'hasUrls'=>true,'uriFormat'=>'atelier/{slug}','template'=>'nova-demo/zonadvies','enabledByDefault'=>true]);
+        $settings[] = new Section_SiteSettings(['siteId'=>$site->id,'hasUrls'=>true,'uriFormat'=>$prefix.'/{slug}','template'=>'nova-demo/zonadvies','enabledByDefault'=>true]);
     }
     $section->setSiteSettings($settings);
     if (!$entries->saveSection($section)) { throw new RuntimeException(json_encode($section->getErrors())); }
@@ -47,14 +50,14 @@ if (DraftWriter::acceptsLanguage('fr-BE',$regional,[$primary,$regional,$another]
     || !DraftWriter::acceptsLanguage('fr-FR',$another,[$primary,$regional,$another])) {
     throw new RuntimeException('An ambiguous or different regional site was selected.');
 }
-$url = rtrim($primary->getBaseUrl(),'/').'/atelier/'.$slug;
+$url = rtrim($primary->getBaseUrl(),'/').'/'.$prefix.'/'.$slug;
 $family = ['url_group_id'=>'55','primary_url_id'=>'100','primary_language'=>$requested,'primary_url'=>$url];
 $source = ['id'=>'00000000-0000-4000-8000-000000000001','site_id'=>'00000000-0000-4000-8000-000000000002',
     'client_id'=>'11','domain_id'=>'12','content_item_id'=>'13','version_number'=>1,'url_family'=>$family,
     'url_id'=>'100','content_item_version_id'=>'101','source_sha256'=>str_repeat('e',64),
     'language'=>$requested,'url'=>$url,'publication_status'=>'publish'];
 $member = ['id'=>'00000000-0000-4000-8000-000000000003','content_item_id'=>'20','url_id'=>'200','language'=>$requestedTranslation,
-    'url'=>rtrim($regional->getBaseUrl(),'/').'/atelier/'.$slug]+$source;
+    'url'=>rtrim($regional->getBaseUrl(),'/').'/'.$prefix.'/'.$slug]+$source;
 if (in_array('--legacy',$argv,true)) { unset($source['url_family']); }
 $directory = sys_get_temp_dir().'/'.$slug;
 $created = [];
@@ -78,6 +81,23 @@ try {
     }
     try { DraftWriter::create($directory,['url'=>$member['url'].'-second','url_id'=>'201']+$member,$translated,$actor,true); throw new LogicException('Reserved two regional entries for one family.'); }
     catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'different entry owns')) { throw $e; } }
+    if ($custom) {
+        $shared = Entry::find()->id($revision)->siteId($regional->id)->one();
+        $shared->setEnabledForSite([$primary->id=>true,$regional->id=>true]);
+        if (!Craft::$app->getElements()->saveElement($shared)) { throw new RuntimeException('Could not share the editable fixture.'); }
+        $sibling = Entry::find()->id($revision)->siteId($primary->id)->one();
+        if (!$sibling) { throw new RuntimeException('Expected a propagated site variant.'); }
+        $siblingTitle = $sibling->title;
+        $next = ['id'=>'00000000-0000-4000-8000-000000000006','content_item_version_id'=>'203','version_number'=>3]+$member;
+        try { DraftWriter::create($directory,$next,['values'=>['title'=>'Nouvelle version']]+$translated,$actor,true,true); throw new LogicException('Updated a shared entry.'); }
+        catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'shared across Craft sites')) { throw $e; } }
+        if (Entry::find()->id($revision)->siteId($primary->id)->one()?->title !== $siblingTitle
+            || Entry::find()->id($revision)->siteId($regional->id)->one()?->title !== 'Projet révisé') { throw new RuntimeException('Rejected update changed a site.'); }
+
+        $capture = null;
+        $route = \InSpace\NovaCraft\TemplateSync::sectionRoute($shared,$capture);
+        if (!$capture || ($route['path_prefix'] ?? null) !== '/fr/projets/') { throw new RuntimeException('Shared custom-site example lost its localized route.'); }
+    }
     echo "Verified translation-first handling, native original and French entry, site ownership, replay and conflicting regional destination.\n";
 } finally {
     foreach ($created as $entry) { if ($entry->slug === $slug) { Craft::$app->getElements()->deleteElement($entry); } }
