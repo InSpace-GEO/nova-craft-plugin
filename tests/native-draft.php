@@ -495,8 +495,35 @@ try {
     $swapped = ['instances'=>['upstairsHeading'=>$downstairs['instance']]]+$instancePlan;
     try { DraftWriter::create($dir,$instanceDelivery,$swapped,(string)$actor->id,true); throw new LogicException('Accepted a different field instance.'); }
     catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'field instance changed')) { throw $e; } }
-    $instanceId = DraftWriter::create($dir,$instanceDelivery,['example'=>$capture]+$instancePlan,(string)$actor->id,true);
+    $instancePlan['example'] = $capture;
+    $instancePlan['values']['title'] = 'Inmeten voor nieuwe screens';
+    $instancePlan['values']['serviceCopy'] = 'Zo meet u twee verschillende ramen.';
+    $cardQuery = static function (): DOMXPath {
+        $html = file_get_contents('http://127.0.0.1/nova-demo/artikelen',false,stream_context_create(['http'=>['header'=>"Host: localhost:18751\r\n",'follow_location'=>0]]));
+        $document = new DOMDocument();
+        $document->loadHTML($html,LIBXML_NOERROR | LIBXML_NOWARNING);
+        $xpath = new DOMXPath($document);
+        if ($xpath->evaluate('string(//main/h1)') !== 'Artikelen over inmeten') { throw new RuntimeException('Missing article listing.'); }
+        return $xpath;
+    };
+    $card = '//main/article[h2/a[@href="'.$instanceDelivery['url'].'"]]';
+    $draftDelivery = ['publication_status'=>'draft']+$instanceDelivery;
+    $instanceId = DraftWriter::create($dir,$draftDelivery,$instancePlan,(string)$actor->id);
+    $instance = Entry::find()->id($instanceId)->siteId($site->id)->drafts(null)->status(null)->one();
+    if (!$instance?->getIsUnpublishedDraft() || $cardQuery()->query($card)->length !== 0) { throw new RuntimeException('Draft visibility on the article listing is incorrect.'); }
+    $promotion = ['url'=>$instanceDelivery['url'],'publication_status'=>'publish']+$next;
+    for ($attempt = 0; $attempt < 2; $attempt++) {
+        if (DraftWriter::create($dir,$promotion,$instancePlan,(string)$actor->id,true,true) !== $instanceId) { throw new RuntimeException('Article identity changed on promotion or replay.'); }
+    }
     $instance = Entry::find()->id($instanceId)->siteId($site->id)->one();
+    $listing = $cardQuery();
+    if ($listing->query($card)->length !== 1 || $listing->evaluate('string('.$card.'/h2/a)') !== $instancePlan['values']['title']
+        || $listing->evaluate('string('.$card.'/p)') !== $instancePlan['values']['serviceCopy']
+        || parse_url($listing->evaluate('string('.$card.'/img/@src)'),PHP_URL_PATH) !== parse_url($imageUrl,PHP_URL_PATH)
+        || $listing->evaluate('string('.$card.'/time/@datetime)') !== $instance->postDate->format('Y-m-d')) {
+        throw new RuntimeException('Published article did not render one complete listing card after replay.');
+    }
+    echo "Verified hidden draft, promotion and one public listing card after replay with the mapped title, summary, image, date and link.\n";
     $html = file_get_contents('http://127.0.0.1/'.$instance->uri,false,stream_context_create(['http'=>['header'=>"Host: localhost:18751\r\n",'follow_location'=>0]]));
     if (!str_contains($html,'<h2>Benedenraam</h2>') || !str_contains($html,'<h2>Eerste verdieping</h2>')
         || $instance->upstairsHeading !== 'Eerste verdieping' || $measurement->upstairsHeading !== 'Bovenraam') {

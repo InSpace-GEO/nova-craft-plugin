@@ -1,0 +1,16 @@
+{% extends "nova-demo/layout" %}
+{% block metadata %}<title>Artikelen over inmeten</title>{% endblock %}
+{% block content %}
+<main>
+  <h1>Artikelen over inmeten</h1>
+  {% for article in craft.entries().section('inmeetadvies').siteId(currentSite.id).orderBy('postDate DESC').with(['meetbeeld']).all() %}
+    <article>
+      {% set image = article.meetbeeld.one() %}
+      {% if image %}<img src="{{ image.url }}" alt="{{ image.alt ?? image.title }}" width="240">{% endif %}
+      <h2><a href="{{ article.url }}">{{ article.title }}</a></h2>
+      <time datetime="{{ article.postDate|date('Y-m-d') }}">{{ article.postDate|date('d-m-Y') }}</time>
+      <p>{{ article.serviceCopy }}</p>
+    </article>
+  {% endfor %}
+</main>
+{% endblock %}

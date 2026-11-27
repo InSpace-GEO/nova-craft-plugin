@@ -4,6 +4,7 @@
 <title>{{ siteName }}</title>
 <main>
   <h1>{{ siteName }}</h1>
+  <p><a href="{{ siteUrl('nova-demo/artikelen') }}">Artikelen over inmeten</a></p>
   <p><a href="{{ cpUrl('nova') }}">Inspect entry fields in NOVA</a></p>
   {% for entry in craft.entries().all() %}
     {% if entry.url %}<p><a href="{{ entry.url }}">{{ entry.title }}</a></p>{% endif %}
