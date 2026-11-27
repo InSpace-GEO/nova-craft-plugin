@@ -146,7 +146,8 @@ final class DraftController extends Controller
                         default => $item['text'],
                     };
                     $labels[$target] = $field->name.' · '.(match ($item['tag']) { 'href'=>'Link URL','src'=>'Image URL','alt'=>'Image description','run-p'=>'Paragraph text',default=>str_starts_with($item['tag'],'run-') ? strtoupper(substr($item['tag'],4)).' text' : strtoupper($item['tag']) }).' '.$item['number'];
-                    $richLabels[$target] = $labels[$target].' · '.mb_strimwidth($item['tag'] === 'src' ? $item['previewSrc'] : $item['text'],0,64,'…');
+                    $displayLabel = in_array($item['tag'],['a','run-a'],true) ? $field->name.' · Link text '.$item['number'] : $labels[$target];
+                    $richLabels[$target] = $displayLabel.' · '.mb_strimwidth($item['tag'] === 'src' ? $item['previewSrc'] : $item['text'],0,64,'…');
                 }
             }
             if (!isset($available[$handle]) && ($input['operation'] ?? '') === 'read') { $handle = array_key_first($available); }

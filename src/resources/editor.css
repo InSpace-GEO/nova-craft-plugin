@@ -104,3 +104,9 @@
 .nova-preview-key .nova-key-omit::before { border:2px dashed #b42318; }
 .nova-preview-key .nova-key-selected::before { border:3px solid #8511d9; }
 .nova-preview-key .nova-key-mixed::before { border:3px double #875d00; }
+
+.nova-rules .nova-preview-choices:not([hidden]) { display:flex; flex-wrap:wrap; gap:6px; margin:0 0 12px; padding:0; border:0; }
+.nova-preview-choices legend { font-weight:600; margin-bottom:6px; }
+.nova-preview-choices button { border:1px solid #b5adb9; border-radius:6px; background:white; color:#241e28; padding:5px 9px; font:inherit; cursor:pointer; }
+.nova-preview-choices button[aria-pressed="true"] { border-color:#7510ab; background:#f2e7fa; }
+.nova-preview-choices button:focus-visible { outline:2px solid #7510ab; outline-offset:2px; }
