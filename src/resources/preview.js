@@ -760,6 +760,13 @@ function setupExampleSearch(form,entry) {
   const button = search.querySelector('button');
   const status = search.querySelector('[role=status]');
   const results = search.querySelector('select');
+  let revision = 0;
+  input.addEventListener('input',() => {
+    revision++;
+    results.hidden = true;
+    status.textContent = '';
+    button.disabled = false;
+  });
   results.addEventListener('change',() => {
     const match = results.selectedOptions[0];
     if (!match?.value) return;
@@ -770,6 +777,7 @@ function setupExampleSearch(form,entry) {
   async function findExamples() {
     const query = input.value.trim();
     if (!query || button.disabled) return;
+    const ticket = ++revision;
     button.disabled = true;
     results.hidden = true;
     status.textContent = 'Searching…';
@@ -784,7 +792,7 @@ function setupExampleSearch(form,entry) {
       const response = await fetch(form.dataset.ruleUrl,{method:'POST',body:data,headers:{Accept:'application/json','X-Requested-With':'XMLHttpRequest'}});
       if (!response.ok) throw Error('Could not search entries. Please retry.');
       const {entries,more} = await response.json();
-      if (query !== input.value.trim()) { status.textContent = ''; return; }
+      if (ticket !== revision || query !== input.value.trim()) return;
       results.replaceChildren(new Option('Choose a matching entry',''));
       for (const item of entries) {
         const option = new Option(item.label ?? item.title,item.id);
@@ -795,8 +803,11 @@ function setupExampleSearch(form,entry) {
       status.textContent = more ? 'Showing 50 matches. Refine your search or choose an example.' :
         entries.length ? entries.length + (entries.length === 1 ? ' match.' : ' matches.') : 'No matching entries in this destination.';
       if (entries.length) results.focus();
-    } catch (error) { status.textContent = error.message; }
-    finally { button.disabled = false; }
+    } catch {
+      if (ticket === revision) status.textContent = 'Could not search entries. Please retry.';
+    } finally {
+      if (ticket === revision) button.disabled = false;
+    }
   }
   button.addEventListener('click',findExamples);
   input.addEventListener('keydown',event => {
