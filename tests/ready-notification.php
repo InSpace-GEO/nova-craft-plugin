@@ -26,6 +26,10 @@ $notify = function ($body, $age = 0, $signingBody = null) use ($directory,$key,$
 };
 function checkReady(bool $ok): void { if (!$ok) { throw new RuntimeException('Ready notification regression.'); } }
 try {
+    checkReady(!ReadyWake::runAfterResponse(__DIR__,__DIR__.'/missing-worker.php'));
+    if (!function_exists('proc_open')) {
+        checkReady(!ReadyWake::runAfterResponse(dirname(__DIR__),dirname(__DIR__).'/bin/inspect-deliveries.php'));
+    }
     Connection::handle($directory,$key,$settings);
     checkReady($notify($body) === 503);
     Connection::handle($directory,$key,$settings+['posting_user_id'=>'test-user']);

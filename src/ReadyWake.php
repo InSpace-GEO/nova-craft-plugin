@@ -79,17 +79,21 @@ final class ReadyWake
             || !is_int($hint[1] ?? null) || $hint[1] <= ($now ?? time());
     }
 
-    public static function runAfterResponse(string $root,string $script): void
+    public static function runAfterResponse(string $root,string $script): bool
     {
-        register_shutdown_function(static function () use ($root,$script) {
+        $binary = PHP_BINDIR.(PHP_OS_FAMILY === 'Windows' ? '/php.exe' : '/php');
+        if (!function_exists('proc_open') || !function_exists('proc_close') || !is_executable($binary) || !is_readable($script)) {
+            return false;
+        }
+        register_shutdown_function(static function () use ($binary,$root,$script) {
             ignore_user_abort(true);
             if (function_exists('fastcgi_finish_request')) { fastcgi_finish_request(); }
             elseif (function_exists('litespeed_finish_request')) { litespeed_finish_request(); }
-            $binary = PHP_BINDIR.(PHP_OS_FAMILY === 'Windows' ? '/php.exe' : '/php');
             $process = proc_open([$binary,$script,'--consume-ready'],[
                 0=>['pipe','r'],1=>['file','php://stderr','a'],2=>['file','php://stderr','a']
             ],$pipes,$root);
             if (is_resource($process)) { fclose($pipes[0]); proc_close($process); }
         });
+        return true;
     }
 }
