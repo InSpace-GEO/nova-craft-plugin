@@ -17,15 +17,30 @@ final class NativeField
             $reference = 'entry\.[a-zA-Z_][a-zA-Z0-9_]*';
             if (!is_string($expression) || !preg_match('/^\s*\{\{\s*('.$reference.'(?:\s*\?:\s*'.$reference.')*)\s*\}\}\s*$/D',$expression,$matches)) { continue; }
             $fields = [];
+            $handles = [];
             foreach (preg_split('/\s*\?:\s*/',$matches[1]) as $referenceName) {
                 $handle = substr($referenceName,6);
                 $name = $handle === 'title' ? 'Entry title' : $entry->getFieldLayout()->getFieldByHandle($handle)?->name;
                 if ($name === null) { continue 2; }
                 $fields[] = $name.' ('.$handle.')';
+                $handles[] = $handle;
             }
-            $sources[] = ['property'=>$label,'fields'=>$fields];
+            $sources[] = ['property'=>$label,'fields'=>$fields,'handles'=>$handles];
         }
         return $sources;
+    }
+
+    public static function initialSeoMappings(array $suggested,array $sections,array $overrides): array
+    {
+        foreach (['SEO title'=>'title','meta description'=>'meta_description'] as $property=>$purpose) {
+            $overridden = in_array($property,array_column($overrides,'property'),true);
+            $fields = array_column($sections,'handles','property')[$property] ?? null;
+            if (!$overridden && $fields === null) { continue; }
+            foreach ($suggested as $handle=>$role) {
+                if ($role === $purpose && ($overridden || $handle !== $fields[0])) { unset($suggested[$handle]); }
+            }
+        }
+        return $suggested;
     }
 
     public static function customSeoSources(\craft\elements\Entry $entry): array

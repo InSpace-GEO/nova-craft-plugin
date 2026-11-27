@@ -57,6 +57,12 @@ $verifyHead = static function (Entry $draft,string $seoTitle,string $description
 };
 try {
     $sectionSources = \InSpace\NovaCraft\NativeField::sectionSeoSources($source);
+    $primary = [$titleField=>'title',$descriptionField=>'meta_description'];
+    $suggested = $primary + ['alternateTitle'=>'title','alternateDescription'=>'meta_description'];
+    if (\InSpace\NovaCraft\NativeField::initialSeoMappings($suggested,$sectionSources,[]) !== $primary
+        || \InSpace\NovaCraft\NativeField::initialSeoMappings($suggested,[],[]) !== $suggested) {
+        throw new RuntimeException('Unexpected initial mappings for inherited or unrecognized SEO sources.');
+    }
     foreach (['SEO title'=>$titleField,'meta description'=>$descriptionField] as $property=>$handle) {
         $expected = $source->getFieldLayout()->getFieldByHandle($handle)->name.' ('.$handle.')';
         $fields = array_column($sectionSources,'fields','property')[$property] ?? [];
@@ -80,6 +86,8 @@ try {
     $editorTitle = 'Leeshoek volgens de redactie';
     $draft->setFieldValue($field->handle,['metaGlobalVars'=>['seoTitle'=>$editorTitle],'metaBundleSettings'=>['seoTitleSource'=>'fromCustom']]);
     if (!Craft::$app->getElements()->saveElement($draft)) { throw new RuntimeException('Could not save the editorial override.'); }
+    if (\InSpace\NovaCraft\NativeField::initialSeoMappings($suggested,$sectionSources,\InSpace\NovaCraft\NativeField::customSeoSources($draft))
+        !== [$descriptionField=>'meta_description']) { throw new RuntimeException('A custom title should leave only the inherited description preselected.'); }
     $verifyHead($draft,$editorTitle,$values[$descriptionField],$values['title']);
     $next = ['id'=>'00000000-0000-4000-8000-000000000003','version_number'=>2,'content_item_version_id'=>'102','source_sha256'=>str_repeat('a',64)]+$delivery;
     $nextValues = [$descriptionField=>'Nieuwe beschrijving van de leeshoek.',$titleField=>'Nieuwe onderliggende titel']+$values;

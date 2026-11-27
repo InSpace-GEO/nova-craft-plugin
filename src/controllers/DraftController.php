@@ -210,6 +210,7 @@ final class DraftController extends Controller
                 }
                 return $this->asJson(\InSpace\NovaCraft\Connection::syncLayout($directory,$key,$scope,$projection) + ['exampleCaptured'=>$capture !== null]);
             }
+            if (!empty($layout['conflict']) || !empty($layout['ownerChanged'])) { return $this->asJson($layout); }
             $samples = [];
             foreach (array_keys($available) as $handle) {
                 if (isset($rich[$handle])) { $samples[$handle] = $rich[$handle]; continue; }
@@ -236,8 +237,11 @@ final class DraftController extends Controller
                 if ($value instanceof \craft\fields\data\LinkData) { $value = $value->getUrl(); }
                 if (is_string($value) && $value !== '') { $samples[$handle] = $value; }
             }
-            return $this->asJson($layout + ['previewValues'=>$samples,'customSeoSources'=>NativeField::customSeoSources($entry),
-                'sectionSeoSources'=>NativeField::sectionSeoSources($entry),'matrixLabels'=>$matrixLabels+$richLabels,'matrixTypes'=>$matrixTypes,'sectionPrefix'=>$route['path_prefix'] ?? null]);
+            $sections = NativeField::sectionSeoSources($entry);
+            $overrides = NativeField::customSeoSources($entry);
+            return $this->asJson($layout + ['previewValues'=>$samples,'customSeoSources'=>$overrides,'sectionSeoSources'=>$sections,
+                'initialSeoMappings'=>NativeField::initialSeoMappings($layout['seoSources'],$sections,$overrides),
+                'matrixLabels'=>$matrixLabels+$richLabels,'matrixTypes'=>$matrixTypes,'sectionPrefix'=>$route['path_prefix'] ?? null]);
         } catch (\InvalidArgumentException|\RuntimeException $error) {
             Craft::$app->getResponse()->setStatusCode(422);
             return $this->asJson(['error'=>$error->getMessage()]);

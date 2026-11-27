@@ -620,9 +620,8 @@ function setupRules(form) {
       if (!Number.isInteger(result.revision) || !result.purposes || !result.fields) throw new Error();
       const next = {templateInstructions:result.templateInstructions || '', savedInstructions:result.templateInstructions || '', differentExample:result.differentExample, revision:result.revision, purposes:result.purposes, seoSources:Object.assign(Object.create(null),result.seoSources), requiredFields:result.requiredFields || [], fields:result.fields, previewValues:result.previewValues, changes:Object.create(null), repairs:Object.create(null)};
       if (!result.revision) {
-        for (const handle of Object.keys(result.purposes)) {
-          const source = next.seoSources[handle];
-          if (source) next.changes[handle] = {purpose:source, instructions:''};
+        for (const [handle,source] of Object.entries(result.initialSeoMappings ?? next.seoSources)) {
+          if (Object.hasOwn(result.purposes[handle] || {},source)) next.changes[handle] = {purpose:source, instructions:''};
         }
       }
       if (seq !== ticket && operation === 'read') return;
