@@ -19,10 +19,10 @@ final class DraftDelivery
         if (!is_int($snapshot['version_number'] ?? null) || $snapshot['version_number'] < 1
             || !preg_match('/^[a-f0-9]{64}$/D',(string)($snapshot['source_sha256'] ?? ''))
             || ($snapshot['site_id'] ?? null) !== $connection['site_id'] || !self::isUuid($snapshot['id'] ?? null) || !self::isUuid($attempt)
-            || $etag !== '"'.hash('sha256',$bytes).'"' || !in_array($intent,['draft','publish'],true)
-            || isset($snapshot['url_family'])) {
+            || $etag !== '"'.hash('sha256',$bytes).'"' || !in_array($intent,['draft','publish'],true)) {
             throw new RuntimeException('Snapshot identity or publication intent is incompatible with draft delivery.');
         }
+        DraftWriter::primaryFamily($snapshot);
         $root = $directory.'/attempts';
         if (!is_dir($root) && !mkdir($root,0700,true) && !is_dir($root)) { throw new RuntimeException('Cannot create the delivery journal.'); }
         $path = $root.'/'.hash('sha256',json_encode([$connection['base_url'],$connection['site_id'],$snapshot['id'],$attempt],JSON_THROW_ON_ERROR));

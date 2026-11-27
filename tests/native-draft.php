@@ -393,7 +393,24 @@ try {
     if (!$frozenImage || array_map('intval',$frozenImage->adviesBeelden->ids()) !== $assetIds) {
         throw new RuntimeException('Frozen draft lost its reference to the original image.');
     }
-    $publishedId = DraftWriter::create($dir,['publication_status'=>'publish','url'=>$delivery['url'].'-live']+$delivery,$plan,(string)$actor->id,true);
+    $primary = ['publication_status'=>'publish','url'=>$delivery['url'].'-live']+$delivery;
+    $family = ['url_group_id'=>'55','primary_url_id'=>$primary['url_id'],'primary_language'=>$primary['language'],'primary_url'=>$primary['url']];
+    $primary['url_family'] = $family;
+    $publishedId = DraftWriter::create($dir,$primary,$plan,(string)$actor->id,true);
+    $index = $dir.'/family-'.hash('sha256',json_encode([$plan['origin'] ?? null,$primary['site_id'],$family['url_group_id']],JSON_THROW_ON_ERROR));
+    $pin = json_decode(file_get_contents($index),true,flags:JSON_THROW_ON_ERROR);
+    unlink($index); // Simulate an interrupted family-index write after the native UID was reserved.
+    if (DraftWriter::create($dir,$primary,$plan,(string)$actor->id,true) !== $publishedId
+        || json_decode(file_get_contents($index),true,flags:JSON_THROW_ON_ERROR) !== $pin) { throw new RuntimeException('Original entry changed on replay.'); }
+    foreach ([['primary_url'=>$primary['url'].'-mismatch'],['primary_language'=>'und'],['primary_url_id'=>'991']] as $mismatch) {
+        try { DraftWriter::create($dir,['url_family'=>$mismatch+$family]+$primary,$plan,(string)$actor->id,true); throw new LogicException('Accepted mismatched original metadata.'); }
+        catch (RuntimeException $expected) { if (!str_contains($expected->getMessage(),'family identity') && !str_contains($expected->getMessage(),'linked Craft translation')) { throw $expected; } }
+    }
+    $another = $primary['url'].'-other';
+    foreach ([['url'=>$another,'url_family'=>['primary_url'=>$another]+$family],['url_family'=>['url_group_id'=>'56']+$family]] as $change) {
+        try { DraftWriter::create($dir,$change+$primary,$plan,(string)$actor->id,true); throw new LogicException('Reassigned an original entry.'); }
+        catch (RuntimeException $expected) { if (!str_contains($expected->getMessage(),'already')) { throw $expected; } }
+    }
     $live = Entry::find()->id($publishedId)->siteId($site->id)->one();
     if (!$live || $live->getStatus() !== Entry::STATUS_LIVE || !$live->getIsCanonical() || $live->bodyHeading !== 'Lokale inspectie') {
         throw new RuntimeException('Publishing from a live example did not create a live canonical entry.');

@@ -121,7 +121,9 @@ try {
     copy($folder.'/'.$template.'-1.json',$cliFolder.'/'.$template.'-1.json');
     $delivery['id'] = '00000000-0000-4000-8000-000000000008';
     $delivery['url'] .= '-worker';
-    file_put_contents($dir.'/history.snapshot',json_encode($delivery,JSON_THROW_ON_ERROR));
+    $workerSnapshot = $delivery;
+    $workerSnapshot['url_family'] = ['url_group_id'=>'32','primary_url_id'=>$delivery['url_id'],'primary_url'=>parse_url($delivery['url'],PHP_URL_PATH),'primary_language'=>$delivery['language']];
+    file_put_contents($dir.'/history.snapshot',json_encode($workerSnapshot,JSON_THROW_ON_ERROR));
     // Use Craft's real HTTP front controller and let its shutdown handler launch the worker.
     $socket = stream_socket_server('tcp://127.0.0.1:0');
     $webAddress = stream_socket_get_name($socket,false);

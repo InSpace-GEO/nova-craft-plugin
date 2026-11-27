@@ -151,6 +151,63 @@ final class DraftWriter
         } finally { if ($tmp && is_file($tmp)) { unlink($tmp); } }
     }
 
+    public static function primaryFamily(array $delivery): ?string
+    {
+        $family = $delivery['url_family'] ?? null;
+        if ($family === null) { return null; }
+        if (!is_array($family) || count($family) !== 4 || !DeliveryPage::decimalId($family['url_group_id'] ?? null)
+            || !DeliveryPage::decimalId($family['primary_url_id'] ?? null) || !is_string($family['primary_language'] ?? null)
+            || !preg_match('/^[a-z]{2,3}(?:-[a-z0-9]{2,8})*$/iD',$family['primary_language'])
+            || !is_string($family['primary_url'] ?? null) || !is_string($delivery['url'] ?? null)) {
+            throw new RuntimeException('The delivery has an invalid URL family.');
+        }
+        $language = strtolower(str_replace('_','-',(string)($delivery['language'] ?? '')));
+        $primary = $family['primary_url'];
+        if ($primary === '' || str_starts_with($primary,'//') || preg_match('~[?#\s\\\\]|(?:^|/)(?:\.|%2e){1,2}(?:/|$)~i',$primary)
+            || (parse_url($primary,PHP_URL_SCHEME) !== null && !NativeField::validUrl($primary))) {
+            throw new RuntimeException('The primary URL in the delivery family is invalid.');
+        }
+        $sameUrl = self::matchesPrimaryUrl($primary,$delivery['url']);
+        $original = $family['primary_url_id'] === $delivery['url_id'] && strtolower($family['primary_language']) === $language;
+        // Regional domains may share a path. Resolve a relative original against the retained entry.
+        if (($original && !$sameUrl) || (!$original && $sameUrl && preg_match('~^https?://~i',$primary))) {
+            throw new RuntimeException('The primary URL differs from the family identity.');
+        }
+        if (!$original) { throw new RuntimeException('This delivery requires a linked Craft translation.'); }
+        return $family['url_group_id'];
+    }
+
+    public static function matchesPrimaryUrl(string $primary,string $url): bool
+    {
+        return preg_match('~^https?://~i',$primary) ? rtrim($primary,'/') === rtrim($url,'/')
+            : rtrim('/'.ltrim($primary,'/'),'/') === rtrim((string)parse_url($url,PHP_URL_PATH),'/');
+    }
+
+    /** Reserve one native UID for the original while the destination journal is locked. */
+    private static function pinOriginal(string $path,array &$record,?string $group,array $owner,string $url,string $language): void
+    {
+        if ($group === null) { return; }
+        if (($record['owner'] ?? null) !== $owner || (isset($record['url_group_id']) && $record['url_group_id'] !== $group)) {
+            throw new RuntimeException('The original entry already belongs to another source or URL family.');
+        }
+        $family = dirname($path).'/family-'.hash('sha256',json_encode([$owner[0],$owner[1],$group],JSON_THROW_ON_ERROR));
+        $pin = ['destination'=>basename($path),'owner'=>$owner,'uid'=>$record['uid'],'url'=>$url,'language'=>$language];
+        $lock = fopen($family.'.lock','c');
+        if (!$lock || !flock($lock,LOCK_EX)) { throw new RuntimeException('Cannot lock the original entry family.'); }
+        try {
+            $reserved = is_file($family);
+            if ($reserved && json_decode(file_get_contents($family),true,flags:JSON_THROW_ON_ERROR) !== $pin) {
+                throw new RuntimeException('This URL family already identifies another original entry.');
+            }
+            // Retain the generated UID before creating the family index so a retry can finish either write.
+            if (!isset($record['url_group_id'])) {
+                $record['url_group_id'] = $group;
+                self::store($path,$record);
+            }
+            if (!$reserved) { self::store($family,$pin); }
+        } finally { fclose($lock); }
+    }
+
     /** Resolve native ownership before creating or updating a delivery target. */
     public static function create(string $directory, array $delivery, array $plan, string $actorId, bool $allowPublish = false, bool $allowLiveUpdates = false, ?bool &$updated = null, ?array &$verifiedRich = null): string
     {
@@ -162,9 +219,10 @@ final class DraftWriter
         $intent = PublicationPolicy::resolve($delivery,'draft');
         $publish = $intent === 'publish' && $allowPublish;
         if (!is_int($delivery['version_number'] ?? null) || $delivery['version_number'] < 1
-            || isset($delivery['url_family']) || (!$publish && $intent !== 'draft')) {
+            || (!$publish && $intent !== 'draft')) {
             throw new RuntimeException('This delivery requires another publication policy or has no source identity.');
         }
+        $group = self::primaryFamily($delivery);
         [$siteId,$sectionId,$typeId,$exampleId] = $plan['scope'];
         $rich = RichText::groups($plan);
         $original = [];
@@ -300,6 +358,7 @@ final class DraftWriter
                         $verifiedRich[$parent] = $plan['values'][$parent] = $next;
                     }
                     $plan['rich_verification'] = $verifiedRich;
+                    self::pinOriginal($path,$record,$group,$owner,$url,$language);
                     $existing = self::update($path,$record,$identity,$existing,$plan,$live,$publish);
                     foreach ($rich as $parent=>$changes) {
                         if (isset($verifiedRich[$parent])) {
@@ -322,6 +381,7 @@ final class DraftWriter
                     $correctState = $publish ? $existing->getIsCanonical() && $existing->getStatus() === Entry::STATUS_LIVE : $existing->getIsUnpublishedDraft();
                     if (!$correctState || $existing->uri !== $uri || $existing->typeId != $typeId
                         || $existing->sectionId != $sectionId || !$existing->canSave($actor)) { throw new RuntimeException('The retained draft requires review.'); }
+                    self::pinOriginal($path,$record,$group,$owner,$url,$language);
                     $verifiedRich = $record['verified_rich'] ?? [];
                     if (empty($record['committed'])) { self::store($path,$record + ['committed'=>true]); }
                     return (string)$existing->id;
@@ -344,6 +404,7 @@ final class DraftWriter
                 $record['rich_text'][$parent] = RichText::checkpoint($parent,$verifiedRich[$parent],$changes,$original[$parent]);
             }
             $record['verified_rich'] = $verifiedRich;
+            self::pinOriginal($path,$record,$group,$owner,$url,$language);
             self::store($path,$record);
             $matrixFields = array_filter($plan['example']['fields'] ?? [],static fn ($field)=>$field['type'] === \craft\fields\Matrix::class);
             $draft = Craft::$app->getDb()->transaction(function () use ($elements,$example,$attributes,$record,$uri,$actor,$captured,$publish,$url,$matrixFields,$plan,$labels) {
