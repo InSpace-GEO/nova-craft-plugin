@@ -22,7 +22,8 @@ final class DeliveryWorker
         $file = self::queueDirectory($directory,$origin,$site).'/queue.json';
         $state = is_file($file) ? json_decode(file_get_contents($file),true) : [];
         $retry = $state['discovery_retry'] ?? [];
-        return ['discovery_completed_at'=>$state['discovery_completed_at'] ?? null,
+        return ['discovery_delay_unbounded'=>($retry['due'] ?? null) === PHP_INT_MAX,
+            'discovery_completed_at'=>$state['discovery_completed_at'] ?? null,
             'discovery_auth_status'=>($retry['generation'] ?? null) === $generation ? ($retry['auth_status'] ?? null) : null,
             'discovery_retry'=>isset($retry['due']) && !isset($retry['auth_status'])
                 ? ['due'=>$retry['due'],'http_status'=>$retry['http_status'] ?? null] : null];
@@ -88,7 +89,7 @@ final class DeliveryWorker
     }
 
     /** Persist a whole discovery page before processing any item. The admin history uses a separate cursor. */
-    public static function run(string $directory, string $origin, string $site, callable $discover, callable $deliver, ?int $now = null, string $generation = '', ?string $wake = null): array
+    public static function run(string $directory, string $origin, string $site, callable $discover, callable $deliver, ?int $now = null, string $generation = '', ?string $wake = null, int $tokenGeneration = 0): array
     {
         $now ??= time();
         $root = self::queueDirectory($directory,$origin,$site);
@@ -111,6 +112,13 @@ final class DeliveryWorker
                 unset($state['discovery_retry']);
                 self::save($path,$state);
             }
+            // A replacement credential can recover an unrepresentable service deadline.
+            // Existing checkpoints have the original token generation.
+            if (($state['discovery_retry']['due'] ?? null) === PHP_INT_MAX
+                && $tokenGeneration > ($state['discovery_retry']['token_generation'] ?? 0)) {
+                unset($state['discovery_retry']);
+                self::save($path,$state);
+            }
             if (($state['discovery_retry']['due'] ?? 0) > $now) {
                 $errors['discovery'] = 'Waiting to retry delivery discovery.';
             } elseif ($wake === null || ($state['discovered_wake'] ?? null) !== $wake || isset($state['discovery_retry'])) {
@@ -122,6 +130,7 @@ final class DeliveryWorker
                     $due = $now + min(300,15 * 2 ** ($failures-1));
                     if ($e instanceof ServiceReadError) { $due = max($due,$e->retryAt($now)); }
                     $state['discovery_retry'] = ['failures'=>$failures,'due'=>$due];
+                    if ($due === PHP_INT_MAX) { $state['discovery_retry']['token_generation'] = $tokenGeneration; }
                     if ($e instanceof ServiceReadError) { $state['discovery_retry']['http_status'] = $e->getCode(); }
                     if ($e instanceof ServiceReadError && in_array($e->getCode(),[401,403],true)) {
                         $state['discovery_retry'] += ['auth_status'=>$e->getCode(),'generation'=>$generation];

@@ -132,7 +132,7 @@ final class Connection
             }
             if ($op === 'cliCredentials' && PHP_SAPI === 'cli') {
                 return ['base_url'=>$state['base_url'], 'site_id'=>$state['site_id'], 'token'=>$state['token'],'posting_user_id'=>$state['posting_user_id'] ?? '',
-                    'auth_generation'=>$state['auth_generation'] ?? '', 'discovery_auth_status'=>self::authStatus($directory,$state)];
+                    'auth_generation'=>$state['auth_generation'] ?? '', 'token_generation'=>$state['token_generations'][$owner] ?? 0, 'discovery_auth_status'=>self::authStatus($directory,$state)];
             }
             if ($op === 'cliLog' && PHP_SAPI === 'cli') {
                 if ($state['site_id'] !== $input['site_id'] || $state['base_url'] !== $input['base_url']) { return []; }
@@ -153,6 +153,10 @@ final class Connection
                 $state['legacy_layout_owner'] ??= $state['site_id'] === '' ? self::layoutOwner($url,$site) : $owner;
                 $resumeDiscovery = !$changed && self::authStatus($directory,$state) !== null;
                 if ($changed || $resumeDiscovery || ($input['token'] ?? '') !== '') { $state['auth_generation'] = bin2hex(random_bytes(16)); }
+                if (!$changed && ($input['token'] ?? '') !== '' && $input['token'] !== $state['token']) {
+                    $state['token_generations'][$owner] = 1 + ($state['token_generations'][$owner] ?? 0);
+                    $resumeDiscovery = $resumeDiscovery || DeliveryWorker::discoveryStatus($directory,$url,$site,$state['auth_generation'])['discovery_delay_unbounded'];
+                }
                 foreach (['token','webhook_secret'] as $field) {
                     $value = (string)($input[$field] ?? '');
                     if (strlen($value) > 4096 || preg_match('/[\x00-\x1f\x7f]/', $value)) { throw new InvalidArgumentException('Invalid credential.'); }

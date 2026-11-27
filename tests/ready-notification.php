@@ -109,6 +109,35 @@ try {
     checkReady((new ServiceReadError(503,gmdate(DATE_RFC7231,2200)))->retryAt(2100) === 2200);
     checkReady((new ServiceReadError(429,str_repeat('9',32)))->retryAt(2100) === PHP_INT_MAX);
     echo "Repeated signed wakes honored the service retry deadline and resumed at the saved cursor.\n";
+    $requests = 0;
+    $hugeDelay = function ($cursor) use (&$requests) {
+        checkReady($cursor === '2');
+        if (++$requests === 1) { throw new ServiceReadError(503,str_repeat('9',32)); }
+        return json_encode(['items'=>[],'next_cursor'=>$cursor]);
+    };
+    $recover = function ($wake) use ($directory,$key,$origin,$site,$hugeDelay,$deliver) {
+        $creds = Connection::inspection($directory,$key,['operation'=>'cliCredentials']);
+        return DeliveryWorker::run($directory,$origin,$site,$hugeDelay,$deliver,3000,$creds['auth_generation'],$wake,$creds['token_generation']);
+    };
+    checkReady($notify($body) === 202);
+    ReadyWake::drain($path,$recover);
+    checkReady(Connection::handle($directory,$key,[])['discovery_delay_unbounded']);
+    checkReady(!Connection::handle($directory,$key,$settings)['resume_discovery']);
+    checkReady($notify($body) === 202);
+    ReadyWake::drain($path,$recover);
+    checkReady($requests === 1 && ReadyWake::pending($path));
+    checkReady(Connection::handle($directory,$key,['token'=>'replacement-token']+$settings)['resume_discovery']);
+    ReadyWake::drain($path,$recover);
+    checkReady($requests === 2 && !ReadyWake::pending($path));
+    echo "Only a replacement token recovered the unrepresentable discovery deadline at the saved cursor.\n";
+    $waitUntil = 3000 + 172800;
+    $longDelay = function ($cursor) { throw new ServiceReadError(429,'172800'); };
+    $result = DeliveryWorker::run($directory,$origin,$site,$longDelay,$deliver,3000);
+    checkReady($result['retry_at'] === $waitUntil);
+    $tooSoon = function () { throw new LogicException('Skipped a valid two-day discovery deadline.'); };
+    $result = DeliveryWorker::run($directory,$origin,$site,$tooSoon,$deliver,$waitUntil-1,tokenGeneration:2);
+    checkReady($result['retry_at'] === $waitUntil && !Connection::handle($directory,$key,[])['discovery_delay_unbounded']);
+    DeliveryWorker::run($directory,$origin,$site,fn ($cursor) => json_encode(['items'=>[],'next_cursor'=>$cursor]),$deliver,$waitUntil);
     foreach ([401,403] as $denied) {
         $requests = 0;
         $authorize = function ($cursor) use (&$requests,$denied) {

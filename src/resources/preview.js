@@ -71,7 +71,9 @@ function setupConnection(shell) {
         const reason = delay.http_status ? ' (HTTP '+delay.http_status+')' : '';
         const deadline = !Number.isFinite(date.getTime()) ? 'Waiting for posting-service.' :
           date.getTime() <= Date.now() ? 'The pending notification is ready to retry.' : 'Earliest retry: '+date.toLocaleString()+'.';
-        discovery.textContent = 'Delivery discovery failed'+reason+'. '+deadline;
+        discovery.textContent = result.discovery_delay_unbounded
+          ? 'Delivery discovery stopped'+reason+'. The retry delay exceeds the supported range. Check with posting-service and save a replacement token to resume.'
+          : 'Delivery discovery failed'+reason+'. '+deadline;
       }
       const failedRows = failed.querySelector('tbody');
       failedRows.replaceChildren();
