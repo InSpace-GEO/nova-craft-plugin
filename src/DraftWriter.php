@@ -11,6 +11,11 @@ use RuntimeException;
 
 final class DraftWriter
 {
+    private const OPTION_FIELDS = [
+        \craft\fields\Checkboxes::class, \craft\fields\MultiSelect::class,
+        \craft\fields\Dropdown::class, \craft\fields\RadioButtons::class,
+    ];
+
     private static function saveError(Entry $entry,string $fallback): RuntimeException
     {
         // Validators can include submitted content in their messages. Use the layout's own labels.
@@ -89,6 +94,19 @@ final class DraftWriter
             + ($sources ? ['matrixSources'=>$sources] : []);
     }
 
+    public static function captureRichFields(Entry $entry): array
+    {
+        $fields = [];
+        foreach ($entry->getFieldLayout()->getCustomFields() as $field) {
+            if ($field::class !== \craft\ckeditor\Field::class) { continue; }
+            $html = $entry->getFieldValue($field->handle)?->getRawContent();
+            if (preg_match('/<craft-entry\b/i', (string)$html)) { continue; }
+            $fields[$field->handle] = ['uid'=>$field->uid, 'instance'=>$field->layoutElement->uid,
+                'type'=>$field::class, 'value'=>$html];
+        }
+        return $fields;
+    }
+
     private static function captureFields(Entry $entry,?array &$sources = null): ?array
     {
         $fields = [];
@@ -117,6 +135,8 @@ final class DraftWriter
             } elseif ($field::class === \nystudio107\seomatic\fields\SeoSettings::class) {
                 // Keep the native per-entry settings alongside the other fields of the selected design.
                 $value = $field->serializeValue($entry->getFieldValue($field->handle),$entry);
+            } elseif (in_array($field::class, self::OPTION_FIELDS, true)) {
+                $value = $field->serializeValue($entry->getFieldValue($field->handle), $entry);
             } elseif (NativeField::isRelation($field)) {
                 $value = array_map('intval',$field->serializeValue($entry->getFieldValue($field->handle),$entry));
             } else {
@@ -152,6 +172,15 @@ final class DraftWriter
                 throw new RuntimeException('A captured field changed. Review the entry layout and sync again.');
             }
             $value = $saved['value'];
+            if (in_array($field::class, self::OPTION_FIELDS, true)) {
+                // On a fresh entry Craft interprets null as "use the configured default".
+                $multiple = $field instanceof \craft\fields\Checkboxes || $field instanceof \craft\fields\MultiSelect;
+                $value ??= $multiple ? [] : '__blank__';
+                $normalized = $field->normalizeValue($value, $entry);
+                if ($field->serializeValue($normalized, $entry) !== $saved['value']) {
+                    throw new RuntimeException('A captured selection changed. Review the entry layout and sync again.');
+                }
+            }
             if ($field instanceof \craft\fields\Number && $value !== null &&
                 ((!is_float($value) && !is_int($value)) || ($field->min !== null && $value < $field->min)
                     || ($field->max !== null && $value > $field->max) || round($value,$field->decimals) != $value)) {
@@ -356,6 +385,7 @@ final class DraftWriter
         }
         $group = self::primaryFamily($delivery);
         [$siteId,$sectionId,$typeId,$exampleId] = $plan['scope'];
+        $liveDesignFields = !empty($plan['example']['nativeDuplicate']) ? $plan['example']['fields'] : [];
         $rich = RichText::groups($plan);
         $articleHashes = [];
         $initialArticleHashes = [];
@@ -385,7 +415,7 @@ final class DraftWriter
             $verifiedRich[$parent] = $plan['values'][$parent];
         }
         $matrix = MatrixTargets::applyToExample($plan);
-        $captured = isset($plan['example']);
+        $captured = isset($plan['example']) && empty($plan['example']['nativeDuplicate']);
         $example = $captured ? self::restoreExample($plan['example'],$siteId,$sectionId,$typeId)
             : Entry::find()->id($exampleId)->siteId($siteId)->sectionId($sectionId)->typeId($typeId)->one();
         $actor = User::find()->id($actorId)->status('active')->one();
@@ -559,6 +589,14 @@ final class DraftWriter
             } else {
                 $record = ['uid'=>StringHelper::UUID(),'identity'=>$identity,'version'=>$delivery['version_number'],'owner'=>$owner];
             }
+            foreach ($liveDesignFields as $handle=>$saved) {
+                $field = $example->getFieldLayout()->getFieldByHandle($handle);
+                if (!$field instanceof \craft\ckeditor\Field || $field->uid !== $saved['uid']
+                    || $field->layoutElement->uid !== $saved['instance']
+                    || $example->getFieldValue($handle)?->getRawContent() !== $saved['value']) {
+                    throw new RuntimeException('The formatted example changed. Review its fields and sync again.');
+                }
+            }
             $elements = Craft::$app->getElements();
             $labels = array_filter(array_diff_key($values,$matrix),static fn ($handle)=>str_starts_with($handle,'label:'),ARRAY_FILTER_USE_KEY);
             foreach ($labels as $handle=>$value) {
@@ -613,10 +651,11 @@ final class DraftWriter
                     }
                 }
                 $structured = $matrixFields + array_filter($plan['example']['fields'] ?? [],static fn ($field)=>
-                    in_array($field['type'],[...NativeField::RELATION_TYPES,\craft\ckeditor\Field::class],true));
+                    in_array($field['type'],[...NativeField::RELATION_TYPES,...self::OPTION_FIELDS,\craft\ckeditor\Field::class],true));
                 if ($structured) {
                     $saved = Entry::find()->id($draft->id)->siteId($draft->siteId)->drafts(null)->status(null)->one();
-                    $stored = $saved ? self::captureFields($saved) : null;
+                    $stored = !$saved ? [] : (!empty($plan['example']['nativeDuplicate'])
+                        ? self::captureRichFields($saved) : self::captureFields($saved));
                     foreach ($structured as $handle=>$field) {
                         if (json_encode(TemplateSync::canonical($stored[$handle] ?? null),JSON_THROW_ON_ERROR)
                             !== json_encode(TemplateSync::canonical($field),JSON_THROW_ON_ERROR)) {

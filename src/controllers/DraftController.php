@@ -138,11 +138,14 @@ final class DraftController extends Controller
         }
         try {
             $input = Craft::$app->getRequest()->getBodyParams();
-            $capture = null;
+            $sync = ($input['operation'] ?? '') === 'sync';
+            $needsDesign = $sync || array_filter($entry->getFieldLayout()->getCustomFields(),
+                static fn($field) => $field instanceof \craft\fields\Matrix || $field instanceof \craft\ckeditor\Field);
+            $capture = $needsDesign ? \InSpace\NovaCraft\DraftWriter::captureExample($entry) : null;
+            $richFields = $capture['fields'] ?? ($needsDesign ? \InSpace\NovaCraft\DraftWriter::captureRichFields($entry) : []);
             $matrix = [];
             foreach ($entry->getFieldLayout()->getCustomFields() as $field) {
                 if (!$field instanceof \craft\fields\Matrix) { continue; }
-                $capture = \InSpace\NovaCraft\DraftWriter::captureExample($entry);
                 $matrix = \InSpace\NovaCraft\MatrixTargets::fields($capture ?? [],layout:$entry->getFieldLayout());
                 break;
             }
@@ -154,9 +157,8 @@ final class DraftController extends Controller
             $rich = $richLabels = $richLinkLabels = [];
             foreach ($entry->getFieldLayout()->getCustomFields() as $field) {
                 if (!$field instanceof \craft\ckeditor\Field) { continue; }
-                $capture ??= \InSpace\NovaCraft\DraftWriter::captureExample($entry);
-                $html = $capture['fields'][$field->handle]['value'] ?? '';
-                if (!isset($capture['fields'][$field->handle])) { $valueTypes[$field->handle] = 'formatted_example'; }
+                $html = $richFields[$field->handle]['value'] ?? '';
+                if (!isset($richFields[$field->handle])) { $valueTypes[$field->handle] = 'formatted_example'; }
                 foreach (\InSpace\NovaCraft\RichText::fields($field->handle,$html) as $target=>$item) {
                     if (isset($item['labelField'])) { $richLinkLabels[$target] = $item['labelField']; }
                     $available[$target] = true;
@@ -173,7 +175,6 @@ final class DraftController extends Controller
             }
             if (!isset($available[$handle]) && ($input['operation'] ?? '') === 'read') { $handle = array_key_first($available); }
             if (!isset($available[$handle])) { throw new \InvalidArgumentException('Choose a supported field on this entry.'); }
-            $sync = ($input['operation'] ?? '') === 'sync';
             $route = TemplateSync::sectionRoute($entry,$capture);
             $matrixLabels = array_map(static fn ($field)=>$field['label'],$matrix);
             $request = $sync ? ['operation'=>'project','name'=>$entry->title]+$input : $input;
@@ -202,7 +203,6 @@ final class DraftController extends Controller
                     $projection['route'] = $route;
                 }
                 if ((string)$projection['revision'] !== ($input['revision'] ?? null)) { throw new \RuntimeException('Reload the newer saved layout.'); }
-                $capture ??= \InSpace\NovaCraft\DraftWriter::captureExample($entry);
                 \InSpace\NovaCraft\DraftWriter::checkSyncDesign($entry,$capture);
                 if ($capture === null && ($entry->getIsDraft() || $entry->getStatus() !== 'live')) {
                     throw new \RuntimeException('This design needs a live example because Craft must duplicate its native fields during delivery.');
@@ -214,6 +214,10 @@ final class DraftController extends Controller
                     if (str_starts_with($target,'matrix:')) { $target = explode(':',$target)[1]; }
                     if ($target !== 'title') {
                         $projection['instances'][$target] = $entry->getFieldLayout()->getFieldByHandle($target)->layoutElement->uid;
+                        if ($capture === null && isset($richFields[$target])) {
+                            $projection['example']['nativeDuplicate'] = true;
+                            $projection['example']['fields'][$target] = $richFields[$target];
+                        }
                     }
                 }
                 return $this->asJson(\InSpace\NovaCraft\Connection::syncLayout($directory,$key,$scope,$projection) + ['exampleCaptured'=>$capture !== null]);
@@ -242,7 +246,7 @@ final class DraftController extends Controller
                     continue;
                 }
                 if (in_array($valueTypes[$handle] ?? '',['rich_text','formatted_example'],true)) {
-                    $text = strip_tags($capture['fields'][$handle]['value'] ?? '');
+                    $text = strip_tags($richFields[$handle]['value'] ?? '');
                     if ($text !== '') { $samples[$handle] = ['formattedText'=>html_entity_decode($text,ENT_QUOTES|ENT_HTML5,'UTF-8')]; }
                     continue;
                 }
