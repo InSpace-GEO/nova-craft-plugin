@@ -22,15 +22,44 @@ final class DraftController extends Controller
         if (!is_string($term) || trim($term) === '' || mb_strlen($term) > 200) {
             throw new BadRequestHttpException('Enter a title or page path of up to 200 characters.');
         }
-        $query = Entry::find()->editable()->sectionId((int)$request->getRequiredBodyParam('sectionId'))
-            ->typeId((int)$request->getRequiredBodyParam('typeId'))->siteId((int)$request->getRequiredBodyParam('siteId'))
+        $plugin = \InSpace\NovaCraft\Plugin::getInstance();
+        $query = $plugin->exampleQuery((int)$request->getRequiredBodyParam('siteId'))->sectionId((int)$request->getRequiredBodyParam('sectionId'))
+            ->typeId((int)$request->getRequiredBodyParam('typeId'))
             ->andWhere(['or',['like','elements_sites.title',trim($term)],['like','elements_sites.uri',trim($term)]])
             ->orderBy(['elements.id'=>SORT_DESC])->limit(51);
         $results = [];
         foreach ($query->all() as $entry) {
-            $results[] = ['id'=>(string)$entry->id,'title'=>$entry->title ?: ($entry->uri ?: 'Entry '.$entry->id),'url'=>$entry->getUrl(),'uri'=>$entry->uri];
+            $results[] = $plugin->exampleOption($entry);
         }
         return $this->asJson(['entries'=>array_slice($results,0,50),'more'=>count($results)>50]);
+    }
+
+    public function actionExamplePreview(): Response
+    {
+        $this->requireCpRequest();
+        $this->requirePermission('accessPlugin-nova');
+        $request = Craft::$app->getRequest();
+        $entry = \InSpace\NovaCraft\Plugin::getInstance()->exampleQuery((int)$request->getRequiredQueryParam('siteId'))
+            ->id((int)$request->getRequiredQueryParam('entryId'))->one();
+        $user = Craft::$app->getUser()->getIdentity();
+        if (!$entry || !$entry->sectionId || !$entry->canView($user) || !$entry->canSave($user) || !($url = $entry->getUrl())) {
+            throw new \yii\web\ForbiddenHttpException();
+        }
+        if ($entry->getIsDraft() || $entry->getStatus() !== 'live') {
+            $base = rtrim(\craft\helpers\UrlHelper::siteUrl(siteId:$entry->siteId),'/');
+            if ($url !== $base && !str_starts_with($url,$base.'/')) {
+                throw new BadRequestHttpException('This private example requires a preview URL on its Craft site.');
+            }
+            $token = Craft::$app->getTokens()->createPreviewToken(['preview/preview',[
+                'elementType'=>Entry::class,'canonicalId'=>$entry->getCanonicalId(),'siteId'=>$entry->siteId,'draftId'=>$entry->draftId,
+            ]]);
+            if (!$token) { throw new \yii\web\ServerErrorHttpException('Could not create a Craft preview.'); }
+            $url = \craft\helpers\UrlHelper::urlWithToken($url,$token);
+        }
+        $response = $this->redirect($url);
+        $response->setNoCacheHeaders();
+        $response->getHeaders()->set('Referrer-Policy','no-referrer');
+        return $response;
     }
 
     private function editableField(): array
@@ -39,8 +68,8 @@ final class DraftController extends Controller
         $this->requirePostRequest();
         $this->requirePermission('accessPlugin-nova');
         $request = Craft::$app->getRequest();
-        $entry = Entry::find()->id($request->getRequiredBodyParam('entryId'))
-            ->siteId($request->getRequiredBodyParam('siteId'))->one();
+        $entry = \InSpace\NovaCraft\Plugin::getInstance()->exampleQuery((int)$request->getRequiredBodyParam('siteId'))
+            ->id($request->getRequiredBodyParam('entryId'))->one();
         $user = Craft::$app->getUser()->getIdentity();
         if (!$entry || !$entry->canSave($user) || !$entry->sectionId) {
             throw new BadRequestHttpException('Choose an editable entry.');
@@ -167,6 +196,9 @@ final class DraftController extends Controller
                 }
                 if ((string)$projection['revision'] !== ($input['revision'] ?? null)) { throw new \RuntimeException('Reload the newer saved layout.'); }
                 $capture ??= \InSpace\NovaCraft\DraftWriter::captureExample($entry);
+                if ($capture === null && ($entry->getIsDraft() || $entry->getStatus() !== 'live')) {
+                    throw new \RuntimeException('This design needs a live example because Craft must duplicate its native fields during delivery.');
+                }
                 if ($capture !== null) { $projection['example'] = $capture; }
                 foreach (array_unique(array_merge(array_values($projection['targets']),$projection['omissions'])) as $target) {
                     if (str_starts_with($target,'label:')) { $target = substr($target,6); }

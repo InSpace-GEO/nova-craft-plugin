@@ -439,6 +439,22 @@ try {
     if ($savedLink->serialize() !== array_replace($settings,['label'=>'Bekijk alle opties'])) {
         throw new RuntimeException('A label-only update changed another native link property.');
     }
+    $exampleDraft = Entry::find()->section('inmeetadvies')->slug('proefmeting')->drafts()->status(null)->one();
+    if (!$exampleDraft?->getIsUnpublishedDraft()) { throw new RuntimeException('Install the unpublished measurement example.'); }
+    $draftDesign = DraftWriter::captureExample($exampleDraft);
+    $draftPlan = ['scope'=>[$site->id,$exampleDraft->sectionId,$exampleDraft->typeId,$exampleDraft->id],'example'=>$draftDesign,
+        'values'=>['bodyHeading'=>'Nieuwe proefopstelling'],'omit_on_create'=>[]];
+    $reviewUrl = rtrim($site->getBaseUrl(),'/').'/inmeetadvies/'.$slug.'-review';
+    $reviewId = DraftWriter::create($dir,['url'=>$reviewUrl]+$delivery,$draftPlan,(string)$actor->id);
+    $review = Entry::find()->id($reviewId)->drafts()->status(null)->one();
+    try {
+        if (!$review?->getIsUnpublishedDraft() || $review->id === $exampleDraft->id || $review->bodyHeading !== 'Nieuwe proefopstelling'
+            || $review->upstairsHeading !== 'Controle bij het bovenraam' || Entry::find()->id($exampleDraft->id)->drafts()->status(null)->one()?->bodyHeading !== 'De proefopstelling') {
+            throw new RuntimeException('The draft-based design did not create an independent review entry.');
+        }
+    } finally {
+        if ($review && $review->id !== $exampleDraft->id && $review->slug === $slug.'-review') { Craft::$app->getElements()->deleteElement($review); }
+    }
     $measurement = Entry::find()->section('inmeetadvies')->slug('twee-ramen')->one();
     $capture = DraftWriter::captureExample($measurement);
     $downstairs = $capture['fields']['bodyHeading'];

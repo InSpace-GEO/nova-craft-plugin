@@ -7,4 +7,26 @@ use craft\base\Plugin as CraftPlugin;
 final class Plugin extends CraftPlugin
 {
     public bool $hasCpSection = true;
+
+    public function exampleQuery(int $siteId): \craft\elements\db\EntryQuery
+    {
+        if (!in_array($siteId,\Craft::$app->getSites()->getEditableSiteIds(),true)) {
+            throw new \yii\web\ForbiddenHttpException();
+        }
+        return \craft\elements\Entry::find()->siteId($siteId)->editable()->savable()->status(null)
+            ->drafts(null)->provisionalDrafts(false)->savedDraftsOnly();
+    }
+
+    public function exampleOption(\craft\elements\Entry $entry): array
+    {
+        $title = $entry->title ?: ($entry->uri ?: 'Entry '.$entry->id);
+        $url = $entry->getUrl();
+        if ($entry->getIsDraft() || $entry->getStatus() !== 'live') {
+            $title .= ' · '.($entry->getIsDraft() ? ($entry->draftName ?: 'Draft') : $entry->getStatus());
+            if ($url) {
+                $url = \craft\helpers\UrlHelper::cpUrl('nova',['action'=>'nova/draft/example-preview','entryId'=>$entry->id,'siteId'=>$entry->siteId]);
+            }
+        }
+        return ['id'=>(string)$entry->id,'title'=>$title,'url'=>$url,'uri'=>$entry->uri];
+    }
 }

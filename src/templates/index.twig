@@ -2,6 +2,7 @@
 {% set title = "NOVA field mapping" %}
 {% do view.registerAssetBundle('InSpace\\NovaCraft\\PreviewAsset') %}
 {% block content %}
+{% set nova = craft.app.plugins.getPlugin('nova') %}
 {% set editableSites = craft.app.sites.editableSites %}
 {% set requestedSite = craft.app.request.getQueryParam('novaSite') %}
 {% set currentSite = craft.app.sites.currentSite %}
@@ -65,7 +66,7 @@
     {% set linkLabels = fields|filter(f => className(f) == 'craft\\fields\\Link' and f.showLabelField) %}
     {% set relations = fields|filter(f => className(f) in ['craft\\fields\\Entries','craft\\fields\\Categories','craft\\fields\\Assets']) %}
     {% set editable = fields|filter(f => className(f) in ['craft\\fields\\PlainText','craft\\fields\\Email','craft\\ckeditor\\Field'] or (className(f) == 'craft\\fields\\Link' and ('url' in f.types or f.linkTypes|keys == ['email']))) %}
-    {% set examples = mappingSite ? craft.entries.editable().siteId(mappingSite.id).sectionId(section.id).typeId(entryType.id).limit(100).all() : [] %}
+    {% set examples = mappingSite ? nova.exampleQuery(mappingSite.id).sectionId(section.id).typeId(entryType.id).limit(100).all() : [] %}
     <section class="nova-editor">
       <header class="nova-head"><h2>{{ section.name }} · {{ entryType.name }}</h2></header>
       {% if (editable|length or relations|length or linkLabels|length or entryType.hasTitleField or fields|filter(f => className(f) == 'craft\\fields\\Matrix')|length) and examples|length %}
@@ -74,7 +75,7 @@
         {{ hiddenInput('siteId', mappingSite.id) }}
         <div class="nova-controls">
           <label class="nova-example-picker">Example entry<select name="entryId" required>
-          {% for entry in examples %}<option value="{{ entry.id }}" data-url="{{ entry.url }}">{{ entry.title ?: (entry.uri ?: ('Entry ' ~ entry.id)) }}</option>{% endfor %}
+          {% for entry in examples %}{% set option = nova.exampleOption(entry) %}<option value="{{ option.id }}" data-url="{{ option.url }}">{{ option.title }}</option>{% endfor %}
           </select></label>
           <div class="nova-example-search" data-example-search data-section="{{ section.id }}" data-type-id="{{ entryType.id }}">
             <label>Find an example by title or page path<input type="search" maxlength="200"></label>

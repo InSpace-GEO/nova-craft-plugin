@@ -284,5 +284,16 @@ if ($newRelations) {
         if (!Craft::$app->getElements()->saveElement($advice)) { throw new RuntimeException(json_encode($advice->getErrors())); }
     }
 }
+$measurement = Entry::find()->section('inmeetadvies')->slug('twee-ramen')->one();
+if (!Entry::find()->sectionId($measurement->sectionId)->siteId($site->id)->slug('proefmeting')->drafts(null)->status(null)->exists()) {
+    $draft = new Entry(['sectionId'=>$measurement->sectionId,'typeId'=>$measurement->typeId,'siteId'=>$site->id,
+        'title'=>'Proefmeting in de werkplaats','slug'=>'proefmeting']);
+    $draft->setFieldValues(['bodyHeading'=>'De proefopstelling','upstairsHeading'=>'Controle bij het bovenraam',
+        'demoBody'=>'Controleer beide raamopeningen met de rolmaat.','browserCopy'=>'Proefmeting voorbereiden']);
+    $editor = Craft::$app->getUsers()->getUserByUsernameOrEmail('editor');
+    if (!Craft::$app->getDrafts()->saveElementAsDraft($draft,$editor->id,'Werkversie')) {
+        throw new RuntimeException(json_encode($draft->getErrors()));
+    }
+}
 // The standalone fixture script bypasses the end-of-request config flush.
 Craft::$app->getProjectConfig()->flush();
