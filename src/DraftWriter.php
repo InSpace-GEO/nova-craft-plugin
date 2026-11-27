@@ -358,11 +358,17 @@ final class DraftWriter
         [$siteId,$sectionId,$typeId,$exampleId] = $plan['scope'];
         $rich = RichText::groups($plan);
         $articleHashes = [];
+        $initialArticleHashes = [];
         foreach ($plan['article_fields'] ?? [] as $handle) {
             if (($plan['example']['fields'][$handle]['type'] ?? '') !== \craft\ckeditor\Field::class || isset($rich[$handle])) {
                 throw new RuntimeException('The complete article requires its own captured CKEditor field.');
             }
-            $articleHashes[$handle] = hash('sha256',$plan['values'][$handle]);
+            if (array_key_exists($handle,$plan['values'])) {
+                $articleHashes[$handle] = hash('sha256',$plan['values'][$handle]);
+            } else {
+                // An optional body can be supplied later if the copied example is still intact.
+                $initialArticleHashes[$handle] = hash('sha256',(string)$plan['example']['fields'][$handle]['value']);
+            }
         }
         $original = [];
         foreach ($rich as $parent=>$changes) {
@@ -567,7 +573,7 @@ final class DraftWriter
                 $record['rich_text'][$parent] = RichText::checkpoint($parent,$verifiedRich[$parent],$changes,$original[$parent]);
             }
             $record['verified_rich'] = $verifiedRich;
-            if ($articleHashes) { $record['article_hashes'] = $articleHashes; }
+            if ($articleHashes || $initialArticleHashes) { $record['article_hashes'] = $articleHashes + $initialArticleHashes; }
             self::bindFamily($path,$record,$delivery,$group,$owner,$url,$language,$example,$actor);
             self::store($path,$record);
             $matrixFields = array_filter($plan['example']['fields'] ?? [],static fn ($field)=>$field['type'] === \craft\fields\Matrix::class);

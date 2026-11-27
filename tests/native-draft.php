@@ -89,6 +89,30 @@ try {
         catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'changed outside NOVA')) { throw $e; } }
         if (DraftWriter::fieldValue($getArticle(),'projectDetails',$articlePlan) !== '<p>Handmatige correctie</p>') { throw new RuntimeException('Lost manual body change.'); }
     } finally { Craft::$app->getElements()->deleteElement($getArticle()); }
+    foreach ([false,true] as $editBeforeSecondVersion) {
+        $optionalDelivery = ['url'=>$articleDelivery['url'].'-missing-'.(int)$editBeforeSecondVersion]+$articleDelivery;
+        $optionalPlan = ['values'=>['title'=>'Voorlopig artikel']]+$articlePlan;
+        $optionalId = DraftWriter::create($dir,$optionalDelivery,$optionalPlan,(string)$actor->id);
+        $readOptional = static fn()=>Entry::find()->id($optionalId)->drafts()->status(null)->one();
+        try {
+            $draft = $readOptional();
+            if (DraftWriter::fieldValue($draft,'projectDetails',$optionalPlan) !== $html) { throw new RuntimeException('Missing optional article cleared the example body.'); }
+            if ($editBeforeSecondVersion) {
+                $draft->setFieldValue('projectDetails','<p>Eigen inhoud</p>');
+                if (!Craft::$app->getElements()->saveElement($draft)) { throw new RuntimeException('Could not save manual body.'); }
+            }
+            $optionalPlan['values']['projectDetails'] = $secondArticle;
+            try {
+                DraftWriter::create($dir,['url'=>$optionalDelivery['url']]+$second,$optionalPlan,(string)$actor->id);
+                if ($editBeforeSecondVersion) { throw new LogicException('Replaced an independently edited optional body.'); }
+            } catch (RuntimeException $error) {
+                if (!$editBeforeSecondVersion || !str_contains($error->getMessage(),'changed outside NOVA')) { throw $error; }
+            }
+            if (DraftWriter::fieldValue($readOptional(),'projectDetails',$optionalPlan) !== ($editBeforeSecondVersion ? '<p>Eigen inhoud</p>' : $secondArticle)) {
+                throw new RuntimeException('Incorrect subsequent optional article.');
+            }
+        } finally { Craft::$app->getElements()->deleteElement($readOptional()); }
+    }
     $emphasis = 'rich:projectDetails:strong:1';
     $linkText = 'rich:projectDetails:a:1';
     $lead = 'rich:projectDetails:run-p:1';

@@ -41,11 +41,12 @@ final class DeliveryPlan
                 }
             }
             $seen[$id] = true;
+            $type = $field['value_type'];
+            if ($type === 'rich_text') { $articleFields[] = $authority['targets'][$id]; }
             if (!array_key_exists($id,$content)) {
                 if ($field['required']) { throw new RuntimeException(sprintf('A required delivery value is missing for "%s" in template revision %d.',$target,$config['revision'])); }
                 continue;
             }
-            $type = $field['value_type'];
             if (!is_string($content[$id]) || !match ($type) {
                 'url' => NativeField::validUrl($content[$id]), 'email' => NativeField::validEmail($content[$id]),
                 'rich_text' => RichText::validArticle($content[$id]), 'text' => true, default => false,
@@ -58,7 +59,6 @@ final class DeliveryPlan
             }
             if ($type === 'url') { $urlFields[] = $authority['targets'][$id]; }
             if ($type === 'email') { $emailFields[] = $authority['targets'][$id]; }
-            if ($type === 'rich_text') { $articleFields[] = $authority['targets'][$id]; }
             $values[$authority['targets'][$id]] = $content[$id];
         }
         if (count($seen) !== count($fields)) {
