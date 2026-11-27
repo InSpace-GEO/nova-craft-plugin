@@ -269,34 +269,47 @@ function setupRules(form) {
   const filter = overview.querySelector('[data-field-filter]');
   const results = overview.querySelector('[data-field-results]');
   let lastPreviewStates = '';
+  function missingFields() {
+    return Object.keys(model?.fields || {}).filter(handle => !Object.hasOwn(model.purposes,handle));
+  }
+  function focusRepair(handle) {
+    const group = form.querySelector('[data-missing-fields]');
+    group.open = true;
+    [...group.querySelectorAll('[data-repair-handle]')].find(select => select.dataset.repairHandle === handle)?.focus();
+  }
   function renderOverview() {
     const states = Object.create(null);
     const query = search.value.trim().toLocaleLowerCase();
     const rows = document.createDocumentFragment();
+    function addRow(handle,label,description,state) {
+      if (filter.value && state !== filter.value) return;
+      if (query && !(label+' '+handle+' '+description).toLocaleLowerCase().includes(query)) return;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.handle = handle;
+      if (state === 'missing') button.dataset.missing = '';
+      else button.setAttribute('aria-pressed',String(handle === field.value));
+      const name = document.createElement('strong');
+      name.textContent = label;
+      const info = document.createElement('span');
+      info.textContent = description;
+      button.append(name,info);
+      rows.append(button);
+    }
     const moving = new Map(Object.entries(model?.repairs || {}).filter(([,target]) => target).map(([missing,target]) => [target,missing]));
     for (const option of model ? field.options : []) {
       const handle = option.value;
+      if (!Object.hasOwn(model.purposes,handle)) continue;
       const source = moving.get(handle);
       const current = rule(handle, source ?? null);
       const state = ['unmapped','omit'].includes(current.purpose) ? current.purpose : 'mapped';
       states[handle] = state;
       if (!overview.open) continue;
-      if (filter.value && state !== filter.value) continue;
       const label = option.textContent.trim();
       const description = state === 'mapped'
         ? 'Mapped · ' + (current.label || model.purposes[handle]?.[current.purpose] || current.purpose)
         : state === 'omit' ? 'Omitted from new pages' : 'Keep existing content';
-      if (query && !(label+' '+handle+' '+description).toLocaleLowerCase().includes(query)) continue;
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.dataset.handle = handle;
-      button.setAttribute('aria-pressed',String(handle === field.value));
-      const name = document.createElement('strong');
-      name.textContent = label;
-      const info = document.createElement('span');
-      info.textContent = source ? description + ' · Moving from ' + source : description;
-      button.append(name,info);
-      rows.append(button);
+      addRow(handle,label,source ? description + ' · Moving from ' + source : description,state);
     }
     const serialized = JSON.stringify(states);
     if (serialized !== lastPreviewStates) {
@@ -304,6 +317,12 @@ function setupRules(form) {
       form.dispatchEvent(new CustomEvent('nova-preview-states',{detail:states}));
     }
     if (!overview.open) return;
+    for (const handle of missingFields()) {
+      const target = model.repairs[handle];
+      const saved = model.fields[handle];
+      const action = target === '' ? 'Removal pending' : target ? 'Moving to ' + target : 'Review saved rule';
+      addRow(handle,handle,'Missing field · ' + (saved.label || saved.purpose) + ' · ' + action,'missing');
+    }
     results.replaceChildren(rows);
     overview.querySelector('[data-field-empty]').hidden = results.childElementCount > 0;
   }
@@ -313,6 +332,7 @@ function setupRules(form) {
   results.addEventListener('click',event => {
     const button = event.target.closest('button[data-handle]');
     if (!button) return;
+    if (button.hasAttribute('data-missing')) { focusRepair(button.dataset.handle); return; }
     field.value = button.dataset.handle;
     field.dispatchEvent(new Event('change'));
     purpose.focus();
@@ -330,7 +350,10 @@ function setupRules(form) {
   }
   function savedLayoutStatus() {
     if (model.differentExample) return 'These rules belong to this destination. Save to use the selected example for future deliveries.';
-    return model.revision ? 'Saved layout · Revision ' + model.revision : 'New layout.';
+    if (!model.revision) return 'New layout.';
+    const count = missingFields().length;
+    const revision = 'Saved layout · Revision ' + model.revision;
+    return count ? revision + ' · ' + count + (count === 1 ? ' missing field' : ' missing fields') : revision;
   }
   function updateEditStatus() {
     model.edited = model.templateInstructions !== model.savedInstructions || Object.keys(model.changes).length > 0 || Object.keys(model.repairs).length > 0;
@@ -393,7 +416,7 @@ function setupRules(form) {
     const list = group.querySelector('[data-repair-list]');
     const focused = document.activeElement?.dataset.repairHandle;
     list.replaceChildren();
-    const missing = Object.keys(model.fields).filter(handle => !Object.hasOwn(model.purposes, handle));
+    const missing = missingFields();
     group.hidden = missing.length === 0;
     const reserved = new Set(Object.values(model.repairs));
     for (const handle of missing) {
@@ -602,6 +625,12 @@ function setupRules(form) {
   async function synchronize(prefix) {
     if (!model?.revision || model.differentExample || model.conflict || model.busy || model.edited || Object.keys(model.changes).length || Object.keys(model.repairs).length) {
       status.textContent = 'Save this layout before synchronizing it.';
+      return;
+    }
+    const missing = missingFields();
+    if (missing.length) {
+      status.textContent = 'Move or remove the missing field rules and save the layout before syncing.';
+      focusRepair(missing[0]);
       return;
     }
     const identity = scope();
