@@ -12,6 +12,9 @@ final class LayoutRules
     {
         $roles = self::textPurposes($handle,$type,$optional,$valueType);
         if ($valueType !== 'text') { return $roles; }
+        if (preg_match('/^rich:[^:]+:(?:run-)?h[1-6]:[0-9]+$/D',$handle)) {
+            return array_diff_key($roles,array_flip(['intro','content','faq_answer','banner','top_content','bottom_content']));
+        }
         $key = strtolower(str_replace('_','',$handle));
         $sources = match ($key) {
             'title' => ['h1','title'],

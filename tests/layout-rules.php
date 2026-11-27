@@ -3,6 +3,7 @@
 use InSpace\NovaCraft\LayoutRules;
 
 require __DIR__ . '/../src/LayoutRules.php';
+require __DIR__ . '/../src/RichText.php';
 $dir = sys_get_temp_dir() . '/nova-rules-' . bin2hex(random_bytes(8));
 $scope = ['en', 'service-example'];
 $save = ['operation' => 'save', 'revision' => '0', 'purpose' => 'h1', 'instructions' => 'Use the page heading.', 'contentType' => 'service'];
@@ -77,6 +78,19 @@ try {
     $roleScope = ['role compatibility'];
     $inventory = ['title'=>false,'intro'=>true,'bodyHeading'=>true,'seoTitle'=>true,'meta_description'=>true];
     $menu = LayoutRules::handle($dir,$roleScope,'title',$read,$inventory);
+    $richHeading = 'rich:projectDetails:h2:1';
+    $richParagraph = 'rich:projectDetails:p:1';
+    $richInventory = array_fill_keys(array_keys(\InSpace\NovaCraft\RichText::fields('projectDetails',
+        '<h2>Services</h2><h3>Local <em>projects</em></h3><p>Recent work</p>')),true);
+    $richMenu = LayoutRules::handle($dir,$roleScope,$richHeading,['contentType'=>'category'] + $read,$richInventory)['purposes'];
+    check(isset($richMenu[$richHeading]['h1'],$richMenu[$richHeading]['omit'],$richMenu[$richParagraph]['top_content'])
+        && $richMenu['rich:projectDetails:run-h3:1'] === $richMenu[$richHeading]
+        && !array_intersect(['intro','content','faq_answer','banner','top_content','bottom_content'],array_keys($richMenu[$richHeading])),
+        'Formatted headings must offer inline purposes while adjacent paragraphs retain category body purposes.');
+    LayoutRules::handle($dir,$roleScope,$richHeading,['purpose'=>'content','contentType'=>'category'] + $save,$richInventory);
+    $legacyHeading = LayoutRules::handle($dir,$roleScope,$richHeading,$project,$richInventory);
+    check($legacyHeading['template']['mapping']['source_hints'][0]['source_fields'] === ['content']
+        && array_values($legacyHeading['targets']) === [$richHeading], 'Previously saved heading purposes must still synchronize.');
     $seo = LayoutRules::handle($dir,$roleScope,'title',$read,$inventory + ['browserCopy'=>true,'searchSnippet'=>true,'seoDescription'=>true],
         ['seoDescription'=>'assets'],false,['browserCopy'=>'SEO-titel','searchSnippet'=>'Meta description']);
     check($seo['seoSources'] === ['seoTitle'=>'title','meta_description'=>'meta_description','browserCopy'=>'title','searchSnippet'=>'meta_description'],
