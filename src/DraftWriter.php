@@ -406,6 +406,12 @@ final class DraftWriter
                 if (isset($plan['example']['fields'][$handle])) { $plan['example']['fields'][$handle]['value'] = []; }
                 continue;
             }
+            if ($value !== null && isset($plan['asset_volumes'][$handle])) {
+                $id = NativeField::resolveImage($field,$plan['asset_volumes'][$handle],$value,$actor,$siteId);
+                $attributes['fieldValues'][$handle] = $plan['asset_ids'][$handle] = [$id];
+                if (isset($plan['example']['fields'][$handle])) { $plan['example']['fields'][$handle]['value'] = [$id]; }
+                continue;
+            }
             $type = NativeField::valueType($field);
             if ($type === 'rich_text' && $value === null && !$field->layoutElement->required) {
                 $attributes['fieldValues'][$handle] = null;
@@ -624,6 +630,10 @@ final class DraftWriter
                     continue;
                 }
                 if ($handle === 'title') { $entry->title = $value; continue; }
+                if (isset($plan['asset_ids'][$handle])) {
+                    $entry->setFieldValue($handle,$plan['asset_ids'][$handle]);
+                    continue;
+                }
                 if ($entry->getFieldLayout()->getFieldByHandle($handle) instanceof \craft\fields\Link) {
                     $type = in_array($handle,$plan['email_fields'] ?? [],true) ? 'email' : 'url';
                     $value = self::linkAttributes($entry,$handle,$type,$value);
@@ -704,7 +714,10 @@ final class DraftWriter
         $values = [];
         foreach ($plan['values'] as $handle=>$value) {
             $native = self::fieldValue($entry,$handle,$plan);
-            if (in_array($handle,$plan['url_fields'] ?? [],true)) {
+            if (isset($plan['asset_volumes'][$handle])) {
+                $assets = $native instanceof \craft\elements\db\AssetQuery ? (clone $native)->all() : [];
+                $native = count($assets) === 1 && $assets[0]->getVolume()->uid === $plan['asset_volumes'][$handle] ? NativeField::imageUrl($assets[0],$entry->siteId) : null;
+            } elseif (in_array($handle,$plan['url_fields'] ?? [],true)) {
                 $native = $native instanceof \craft\fields\data\LinkData && $native->getType() === 'url' ? $native->getValue() : null;
             } elseif ($native instanceof \craft\fields\data\LinkData && in_array($handle,$plan['email_fields'] ?? [],true)) {
                 $href = $native->getValue();

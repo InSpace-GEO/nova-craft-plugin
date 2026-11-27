@@ -285,6 +285,19 @@ if ($newRelations) {
     }
 }
 $measurement = Entry::find()->section('inmeetadvies')->slug('twee-ramen')->one();
+$measurementType = $measurement->getType();
+$layout = $measurementType->getFieldLayout();
+if (!$layout->getFieldByHandle('meetbeeld')) {
+    $photo = $fields->getFieldByHandle('meetbeeld') ?? new \craft\fields\Assets(['name'=>'Meetbeeld','handle'=>'meetbeeld',
+        'sources'=>['volume:'.$volume->uid],'defaultUploadLocationSource'=>'volume:'.$volume->uid,'maxRelations'=>1,
+        'restrictFiles'=>true,'allowedKinds'=>['image']]);
+    if (!$photo->id && !$fields->saveField($photo)) { throw new RuntimeException(json_encode($photo->getErrors())); }
+    $tab = $layout->getTabs()[0];
+    $tab->setElements([...$tab->getElements(),new CustomField($photo)]);
+    if (!$entries->saveEntryType($measurementType)) { throw new RuntimeException(json_encode($measurementType->getErrors())); }
+    $measurement->setFieldValue('meetbeeld',[$asset->id]);
+    if (!Craft::$app->getElements()->saveElement($measurement)) { throw new RuntimeException(json_encode($measurement->getErrors())); }
+}
 if (!Entry::find()->sectionId($measurement->sectionId)->siteId($site->id)->slug('proefmeting')->drafts(null)->status(null)->exists()) {
     $draft = new Entry(['sectionId'=>$measurement->sectionId,'typeId'=>$measurement->typeId,'siteId'=>$site->id,
         'title'=>'Proefmeting in de werkplaats','slug'=>'proefmeting']);

@@ -122,7 +122,7 @@ final class DraftController extends Controller
             if (NativeField::isRelation($field)) {
                 $available[$field->handle] = NativeField::optionalRelation($field);
                 $labels[$field->handle] = $field->name;
-                $valueTypes[$field->handle] = $field instanceof \craft\fields\Assets ? 'assets' : 'relation';
+                $valueTypes[$field->handle] = $field instanceof \craft\fields\Assets ? (($volume = NativeField::imageVolume($field)) ? 'asset_url:'.$volume : 'assets') : 'relation';
             } elseif ($type = NativeField::valueType($field)) {
                 $labels[$field->handle] = $field->name;
                 $valueTypes[$field->handle] = $type;
@@ -223,11 +223,11 @@ final class DraftController extends Controller
                     continue;
                 }
                 $value = isset($matrix[$handle]) ? $matrix[$handle]['sample'] : ($handle === 'title' ? $entry->title : $entry->getFieldValue($handle));
-                if (in_array($valueTypes[$handle] ?? '',['assets','relation'],true)) {
+                if (NativeField::isRelation($entry->getFieldLayout()->getFieldByHandle($handle))) {
                     foreach ($value->all() as $related) {
                         if ($related->canView(Craft::$app->getUser()->getIdentity()) && $related->getUrl()) {
                             $samples[$handle][] = ['url'=>$related->getUrl(),'title'=>$related->title]
-                                + ($valueTypes[$handle] === 'assets' ? ['asset'=>true] : []);
+                                + ($related instanceof \craft\elements\Asset ? ['asset'=>true] : []);
                         }
                     }
                     continue;

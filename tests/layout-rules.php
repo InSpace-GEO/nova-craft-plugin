@@ -20,6 +20,12 @@ try {
     $imageDestination = $imageTemplate['definition']['fields'][0];
     check($imageDestination['value_type'] === 'url' && $imageDestination['purpose'] === 'Image URL' &&
         $imageTemplate['mapping']['source_hints'] === [['field_id'=>$imageDestination['id'],'source_fields'=>['image_url']]], 'Image URL must use the primary image source.');
+    $assetTypes = [$imageField=>'asset_url:fixture-volume'];
+    $assetProjection = LayoutRules::handle($dir,$imageScope,$imageField,['operation'=>'project','contentType'=>'service','name'=>'Native image'],[$imageField=>true],$assetTypes);
+    check($assetProjection['asset_volumes'] === [$imageField=>'fixture-volume'] &&
+        $assetProjection['template']['definition']['fields'][0]['value_type'] === 'url' &&
+        $assetProjection['template']['mapping']['source_hints'] === $imageTemplate['mapping']['source_hints'] &&
+        !str_contains(json_encode($assetProjection['template']),'fixture-volume'), 'Asset volume identity belongs in the local write plan.');
     $initial = LayoutRules::handle($dir, $scope, 'heading', $save);
     check($initial['revision'] === 1, 'First save must create revision one.');
     check(LayoutRules::handle($dir, $scope, 'heading', $read) === $initial, 'Reload must preserve the saved rule.');

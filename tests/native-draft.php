@@ -441,13 +441,36 @@ try {
     }
     $exampleDraft = Entry::find()->section('inmeetadvies')->slug('proefmeting')->drafts()->status(null)->one();
     if (!$exampleDraft?->getIsUnpublishedDraft()) { throw new RuntimeException('Install the unpublished measurement example.'); }
+    $image = \craft\elements\Asset::find()->volume('novaDemoMedia')->filename('screen-profiel.png')->one();
+    $imageUrl = \InSpace\NovaCraft\NativeField::imageUrl($image,$site->id);
+    $imageVolume = $image->getVolume()->uid;
+    $restricted = clone $exampleDraft->getFieldLayout()->getFieldByHandle('meetbeeld');
+    $restricted->on($restricted::EVENT_DEFINE_SELECTION_CRITERIA, static function ($event) use ($actor) {
+        if ((int)Craft::$app->getUser()->id !== (int)$actor->id) { throw new LogicException('Selection used another user.'); }
+        $event->criteria = ['volumeId'=>-1];
+    });
+    try { \InSpace\NovaCraft\NativeField::resolveImage($restricted,$imageVolume,$imageUrl,$actor,$site->id); throw new LogicException('Overrode a field selection restriction.'); }
+    catch (RuntimeException $error) { if (!str_contains($error->getMessage(),'existing image')) { throw $error; } }
     $draftDesign = DraftWriter::captureExample($exampleDraft);
     $draftPlan = ['scope'=>[$site->id,$exampleDraft->sectionId,$exampleDraft->typeId,$exampleDraft->id],'example'=>$draftDesign,
-        'values'=>['bodyHeading'=>'Nieuwe proefopstelling'],'omit_on_create'=>[]];
+        'values'=>['bodyHeading'=>'Nieuwe proefopstelling','meetbeeld'=>$imageUrl],'asset_volumes'=>['meetbeeld'=>$imageVolume],
+        'url_fields'=>['meetbeeld'],'omit_on_create'=>[]];
     $reviewUrl = rtrim($site->getBaseUrl(),'/').'/inmeetadvies/'.$slug.'-review';
     $reviewId = DraftWriter::create($dir,['url'=>$reviewUrl]+$delivery,$draftPlan,(string)$actor->id);
     $review = Entry::find()->id($reviewId)->drafts()->status(null)->one();
     try {
+        if ((int)$review->meetbeeld->one()?->id !== (int)$image->id) { throw new RuntimeException('The draft did not retain the mapped image.'); }
+        $review->setFieldValue('meetbeeld',[]);
+        if (!Craft::$app->getElements()->saveElement($review)) { throw new RuntimeException('Could not clear the fixture image.'); }
+        $nextImage = ['version_number'=>2,'content_item_version_id'=>'102','url'=>$reviewUrl]+$delivery;
+        $invalid = $draftPlan;
+        $invalid['values']['meetbeeld'] = 'https://example.test/screen-profiel.png';
+        try { DraftWriter::create($dir,$nextImage,$invalid,(string)$actor->id); throw new LogicException('An unknown asset URL was accepted.'); }
+        catch (RuntimeException $error) { if (!str_contains($error->getMessage(),'existing image')) { throw $error; } }
+        if (DraftWriter::create($dir,$nextImage,$draftPlan,(string)$actor->id) !== $reviewId
+            || (int)Entry::find()->id($reviewId)->drafts()->status(null)->one()->meetbeeld->one()?->id !== (int)$image->id) {
+            throw new RuntimeException('Updating the mapped native image failed.');
+        }
         if (!$review?->getIsUnpublishedDraft() || $review->id === $exampleDraft->id || $review->bodyHeading !== 'Nieuwe proefopstelling'
             || $review->upstairsHeading !== 'Controle bij het bovenraam' || Entry::find()->id($exampleDraft->id)->drafts()->status(null)->one()?->bodyHeading !== 'De proefopstelling') {
             throw new RuntimeException('The draft-based design did not create an independent review entry.');
@@ -466,6 +489,9 @@ try {
         'values'=>['upstairsHeading'=>'Eerste verdieping','browserCopy'=>'Inmeten & bestellen','searchSnippet'=>'Controleer beide raamopeningen.'],'omit_on_create'=>[],
         'instances'=>['upstairsHeading'=>$upstairs['instance']]];
     $instanceDelivery = ['url'=>rtrim($site->getBaseUrl(),'/').'/inmeetadvies/'.$slug,'publication_status'=>'publish']+$delivery;
+    $instancePlan['values']['meetbeeld'] = $imageUrl;
+    $instancePlan['asset_volumes'] = ['meetbeeld'=>$imageVolume];
+    $instancePlan['url_fields'] = ['meetbeeld'];
     $swapped = ['instances'=>['upstairsHeading'=>$downstairs['instance']]]+$instancePlan;
     try { DraftWriter::create($dir,$instanceDelivery,$swapped,(string)$actor->id,true); throw new LogicException('Accepted a different field instance.'); }
     catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'field instance changed')) { throw $e; } }
@@ -478,6 +504,12 @@ try {
     }
     if (!str_contains($html,'<title>Inmeten &amp; bestellen</title>') || !str_contains($html,'<meta name="description" content="Controleer beide raamopeningen.">')) {
         throw new RuntimeException('Published SEO title or description did not reach the page head.');
+    }
+    $page = new DOMDocument();
+    $page->loadHTML($html,LIBXML_NOERROR | LIBXML_NOWARNING);
+    $imageSrc = (new DOMXPath($page))->evaluate('string(//main/figure/img/@src)');
+    if ((int)$instance->meetbeeld->one()?->id !== (int)$image->id || parse_url($imageSrc,PHP_URL_PATH) !== parse_url($imageUrl,PHP_URL_PATH)) {
+        throw new RuntimeException('Published page did not render the mapped asset.');
     }
     echo "Verified independent handles, identity drift rejection and published output for repeated Craft field instances.\n";
 } finally {

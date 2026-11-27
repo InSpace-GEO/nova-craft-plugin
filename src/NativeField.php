@@ -13,6 +13,55 @@ final class NativeField
         return $field && in_array($field::class,self::RELATION_TYPES,true);
     }
 
+    public static function imageVolume(?\craft\base\FieldInterface $field): ?string
+    {
+        if (!$field instanceof \craft\fields\Assets || $field->maxRelations !== 1 || $field->restrictLocation
+            || ($field->restrictFiles && $field->allowedKinds && !in_array('image',$field->allowedKinds,true))
+            || !is_array($field->sources) || count($field->sources) !== 1) { return null; }
+        $source = array_values($field->sources)[0];
+        return is_string($source) && str_starts_with($source,'volume:') ? substr($source,7) : null;
+    }
+
+    public static function imageUrl(\craft\elements\Asset $asset,int $siteId): ?string
+    {
+        $url = $asset->getUrl();
+        if (!$url) { return null; }
+        $base = \Craft::$app->getSites()->getSiteById($siteId)->getBaseUrl();
+        return (string)\GuzzleHttp\Psr7\UriResolver::resolve(new \GuzzleHttp\Psr7\Uri($base),new \GuzzleHttp\Psr7\Uri($url));
+    }
+
+    public static function resolveImage(?\craft\base\FieldInterface $field,string $volumeUid,string $url,\craft\elements\User $actor,int $siteId): int
+    {
+        $volume = \Craft::$app->getVolumes()->getVolumeByUid($volumeUid);
+        if (!$volume || self::imageVolume($field) !== $volumeUid || !self::validUrl($url) || !$actor->can("viewAssets:$volumeUid")) {
+            throw new \RuntimeException('Check the image URL, synchronized volume and posting user permissions.');
+        }
+        $file = rawurldecode(basename(parse_url($url,PHP_URL_PATH) ?? ''));
+        if ($file !== '' && basename($file) === $file) {
+            $targetSite = $field->targetSiteId ? \Craft::$app->getSites()->getSiteByUid($field->targetSiteId) : null;
+            if ($field->targetSiteId && !$targetSite) { throw new \RuntimeException('The image field target site changed.'); }
+            $candidates = \craft\elements\Asset::find()->volumeId($volume->id)->siteId($targetSite?->id ?? $siteId)
+                ->filename(\craft\helpers\Db::escapeParam($file))->kind('image');
+            $user = \Craft::$app->getUser();
+            $previous = $user->getIdentity();
+            try {
+                $user->setIdentity($actor);
+                $selectable = \craft\elements\Asset::find()->siteId($targetSite?->id ?? $siteId);
+                \Craft::configure($selectable,$field->getInputSelectionCriteria());
+                $field->getSelectionCondition()?->modifyQuery($selectable);
+                $found = null;
+                foreach ($candidates->all() as $asset) {
+                    if (self::imageUrl($asset,$siteId) !== $url || !$asset->canView($actor)) { continue; }
+                    if (!(clone $selectable)->andWhere(['elements.id'=>$asset->id,'elements_sites.siteId'=>$asset->siteId])->exists()) { continue; }
+                    if ($found !== null) { throw new \RuntimeException('The image URL identifies more than one Craft asset.'); }
+                    $found = (int)$asset->id;
+                }
+                if ($found !== null) { return $found; }
+            } finally { $user->setIdentity($previous); }
+        }
+        throw new \RuntimeException('Choose an existing image URL from the selected Craft volume.');
+    }
+
     public static function optionalRelation(\craft\base\FieldInterface $field): bool
     {
         return self::isRelation($field) && !$field->layoutElement->required && !$field->minRelations;

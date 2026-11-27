@@ -39,6 +39,10 @@ final class LayoutRules
         if ($valueType === 'rich_text') {
             return ['unmapped'=>'Keep formatted content'] + ($optional ? ['omit'=>'Omit formatted content from new entries'] : []);
         }
+        if (str_starts_with($valueType,'asset_url:')) {
+            return ['unmapped'=>'Keep selected asset'] + ($optional ? ['omit'=>'Omit this image from new pages'] : [])
+                + ['image_url'=>'Image URL (existing volume image)'];
+        }
         if ($valueType === 'assets') {
             return ['unmapped'=>'Keep selected assets'] + ($optional ? ['omit'=>'Omit these assets from new pages'] : []);
         }
@@ -77,7 +81,7 @@ final class LayoutRules
         if (!$layout['revision'] || trim($name) === '' || mb_strlen($name) > 200) {
             throw new InvalidArgumentException('Choose a saved layout and a template name.');
         }
-        $destinations = $hints = $targets = $omissions = [];
+        $destinations = $hints = $targets = $omissions = $volumes = [];
         $rules = $layout['fields'];
         ksort($rules, SORT_STRING);
         foreach ($rules as $handle => $rule) {
@@ -99,8 +103,13 @@ final class LayoutRules
             }
             $id = 'field_' . hash('sha256', $handle);
             $targets[$id] = $handle;
+            $valueType = $valueTypes[$handle] ?? 'text';
+            if (str_starts_with($valueType,'asset_url:')) {
+                $volumes[$handle] = substr($valueType,strlen('asset_url:'));
+                $valueType = 'url';
+            }
             $destinations[] = ['id'=>$id, 'label'=>mb_substr($labels[$handle] ?? $handle,0,200), 'purpose'=>$rule['label'] ?? $roles[$purpose],
-                'value_type'=>$valueTypes[$handle] ?? 'text', 'required'=>(!$available[$handle] || ($rule['required'] ?? false)), 'instructions'=>$rule['instructions']];
+                'value_type'=>$valueType, 'required'=>(!$available[$handle] || ($rule['required'] ?? false)), 'instructions'=>$rule['instructions']];
             if (in_array($purpose, ['title','h1','meta_description','content','top_content','bottom_content','image_alt','image_url'], true)) {
                 $hints[] = ['field_id'=>$id, 'source_fields'=>[$purpose]];
             }
@@ -114,7 +123,7 @@ final class LayoutRules
         if (strlen(json_encode($template, JSON_THROW_ON_ERROR)) > 262144) {
             throw new InvalidArgumentException('This layout exceeds the posting-service template size limit.');
         }
-        return ['revision'=>$layout['revision'], 'template'=>$template, 'targets'=>$targets, 'omissions'=>$omissions];
+        return ['revision'=>$layout['revision'], 'template'=>$template, 'targets'=>$targets, 'omissions'=>$omissions] + ($volumes ? ['asset_volumes'=>$volumes] : []);
     }
 
     /** A scope is a native design and locale/store binding supplied by the CMS. */
