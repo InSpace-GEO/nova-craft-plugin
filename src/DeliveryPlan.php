@@ -28,7 +28,7 @@ final class DeliveryPlan
             throw new RuntimeException('Delivery contains unknown native destinations.');
         }
         $fields = array_column($template['definition']['fields'],null,'id');
-        $seen = $values = $urlFields = $emailFields = [];
+        $seen = $values = $urlFields = $emailFields = $articleFields = [];
         foreach ($config['fields'] as $field) {
             $id = $field['id'] ?? null;
             if (!is_string($id) || !isset($fields[$id]) || isset($seen[$id])) {
@@ -47,7 +47,8 @@ final class DeliveryPlan
             }
             $type = $field['value_type'];
             if (!is_string($content[$id]) || !match ($type) {
-                'url' => NativeField::validUrl($content[$id]), 'email' => NativeField::validEmail($content[$id]), 'text' => true, default => false,
+                'url' => NativeField::validUrl($content[$id]), 'email' => NativeField::validEmail($content[$id]),
+                'rich_text' => RichText::validArticle($content[$id]), 'text' => true, default => false,
             }) {
                 throw new RuntimeException(sprintf('Invalid value for "%s" in template revision %d. Expected %s.',$target,$config['revision'],$fields[$id]['value_type']));
             }
@@ -57,6 +58,7 @@ final class DeliveryPlan
             }
             if ($type === 'url') { $urlFields[] = $authority['targets'][$id]; }
             if ($type === 'email') { $emailFields[] = $authority['targets'][$id]; }
+            if ($type === 'rich_text') { $articleFields[] = $authority['targets'][$id]; }
             $values[$authority['targets'][$id]] = $content[$id];
         }
         if (count($seen) !== count($fields)) {
@@ -76,6 +78,7 @@ final class DeliveryPlan
         }
         return ['origin'=>$origin,'scope'=>$scope,'values'=>$values,'omit_on_create'=>$authority['omissions']]
             + ($urlFields ? ['url_fields'=>$urlFields] : []) + ($emailFields ? ['email_fields'=>$emailFields] : [])
+            + ($articleFields ? ['article_fields'=>$articleFields] : [])
             + array_intersect_key($authority,['example'=>true,'instances'=>true,'asset_volumes'=>true]);
     }
 }

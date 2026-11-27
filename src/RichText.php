@@ -5,6 +5,16 @@ use RuntimeException;
 
 final class RichText
 {
+    public static function validArticle(string $html): bool
+    {
+        if (strlen($html) > 1048576 || str_contains(html_entity_decode($html,ENT_QUOTES|ENT_HTML5,'UTF-8'),'{')) { return false; }
+        $config = \HTMLPurifier_Config::createDefault();
+        $config->set('HTML.Allowed','p,h1,h2,h3,h4,h5,h6,strong,b,em,i,ul,ol,li,blockquote,a[href|title],br');
+        $config->set('URI.AllowedSchemes',['https'=>true,'http'=>true,'mailto'=>true]);
+        $config->set('Cache.DefinitionImpl',null);
+        return (new \HTMLPurifier($config))->purify($html) === $html;
+    }
+
     private const TEXT_TAGS = ['h1','h2','h3','h4','h5','h6','p','li','strong','em','a','figcaption','th','td'];
 
     /** Inspect leaf elements and direct text around inline formatting. Offsets refer to the original HTML, including its formatting. */

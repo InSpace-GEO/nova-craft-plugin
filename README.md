@@ -88,3 +88,7 @@ Use the ready notification URL from **NOVA connection** when registering the sit
 If a mapped destination disappears from the example, open **Missing destination fields** in Content rules. Move its saved purpose and guidance to an available compatible field, or remove the rule. **Save layout** creates a revision. Sync that revision when the remaining destinations are ready.
 
 In Content rules, page titles and recognized SEO fields offer purposes specific to those destinations. Older saved purposes remain available on their existing fields. Select **Require a supplied value for this field** to require an optional mapped destination in the synchronized template. Requirements from the native field definition are locked.
+### Complete formatted articles
+
+For a captured CKEditor field, choose **Complete formatted article** to let each delivery supply its own headings, paragraphs, emphasis, lists and links. The field and its individual elements are mutually exclusive mappings. A delivery containing unsupported markup fails validation. A subsequent delivery that would overwrite an editor’s change inside the mapped body requires review. Other fields keep their own mappings. Fields with embedded Craft entries depend on native duplication and do not offer this whole-article option.
+

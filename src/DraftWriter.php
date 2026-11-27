@@ -357,6 +357,13 @@ final class DraftWriter
         $group = self::primaryFamily($delivery);
         [$siteId,$sectionId,$typeId,$exampleId] = $plan['scope'];
         $rich = RichText::groups($plan);
+        $articleHashes = [];
+        foreach ($plan['article_fields'] ?? [] as $handle) {
+            if (($plan['example']['fields'][$handle]['type'] ?? '') !== \craft\ckeditor\Field::class || isset($rich[$handle])) {
+                throw new RuntimeException('The complete article requires its own captured CKEditor field.');
+            }
+            $articleHashes[$handle] = hash('sha256',$plan['values'][$handle]);
+        }
         $original = [];
         foreach ($rich as $parent=>$changes) {
             $saved = $plan['example']['fields'][$parent] ?? [];
@@ -426,6 +433,10 @@ final class DraftWriter
                 continue;
             }
             $type = NativeField::valueType($field);
+            if ($type === 'rich_text' && isset($articleHashes[$handle])) {
+                $attributes['fieldValues'][$handle] = $plan['example']['fields'][$handle]['value'] = $value;
+                continue;
+            }
             if ($type === 'rich_text' && $value === null && !$field->layoutElement->required) {
                 $attributes['fieldValues'][$handle] = null;
                 if (isset($plan['example']['fields'][$handle])) { $plan['example']['fields'][$handle]['value'] = null; }
@@ -494,6 +505,13 @@ final class DraftWriter
                         throw new RuntimeException('The native update target or posting permission changed.');
                     }
                     $verifiedRich = [];
+                    foreach ($articleHashes as $handle=>$hash) {
+                        $current = hash('sha256',(string)self::fieldValue($existing,$handle,$plan));
+                        $prior = $record['article_hashes'][$handle] ?? null;
+                        if ($current !== $hash && $current !== $prior) {
+                            throw new RuntimeException('The formatted article changed outside NOVA. Review the body before updating it.');
+                        }
+                    }
                     foreach ($rich as $parent=>$changes) {
                         $mapped = array_filter($changes,static fn ($value)=>$value !== null);
                         if (!$mapped) { unset($plan['values'][$parent]); continue; }
@@ -510,6 +528,7 @@ final class DraftWriter
                         }
                     }
                     $record['verified_rich'] = $verifiedRich;
+                    $record['article_hashes'] = $articleHashes + ($record['article_hashes'] ?? []);
                     unset($record['pending']);
                     $record['identity'] = $identity;
                     $record['version'] = $delivery['version_number'];
@@ -548,6 +567,7 @@ final class DraftWriter
                 $record['rich_text'][$parent] = RichText::checkpoint($parent,$verifiedRich[$parent],$changes,$original[$parent]);
             }
             $record['verified_rich'] = $verifiedRich;
+            if ($articleHashes) { $record['article_hashes'] = $articleHashes; }
             self::bindFamily($path,$record,$delivery,$group,$owner,$url,$language,$example,$actor);
             self::store($path,$record);
             $matrixFields = array_filter($plan['example']['fields'] ?? [],static fn ($field)=>$field['type'] === \craft\fields\Matrix::class);

@@ -974,7 +974,13 @@ function setup(form) {
     const linkFields = new Set([...field.options].filter(option => option.dataset.valueType === 'url').map(option => option.value));
     const emailFields = new Set([...field.options].filter(option => option.dataset.valueType === 'email').map(option => option.value));
     const richIndex = new Map();
+    const articles = new Map();
     for (const [handle, value] of Object.entries(values)) {
+      if (typeof value?.formattedText === 'string') {
+        const text = normalize(value.formattedText);
+        articles.set(text,articles.has(text) ? null : handle);
+        continue;
+      }
       if (handle.startsWith('rich:')) {
         const [,parent,kind] = handle.split(':');
         if (kind === 'alt' || kind === 'src') {
@@ -1079,6 +1085,18 @@ function setup(form) {
       }
       const text = normalize(value);
       owners.set(text, owners.has(text) ? null : handle);
+    }
+    if (articles.size) {
+      const matches = new Map();
+      for (const node of region.querySelectorAll('article,section,div,p')) {
+        if (node.closest('[data-nova-field],nav,footer,[hidden],[aria-hidden="true"]') || !node.getClientRects().length) continue;
+        const handle = articles.get(normalize(node.textContent));
+        if (!handle || marked.has(handle)) continue;
+        const other = matches.get(handle);
+        if (!matches.has(handle) || other?.contains(node)) matches.set(handle,node);
+        else matches.set(handle,null);
+      }
+      for (const [handle,node] of matches) if (node) byHandle.set(handle,[node]);
     }
     for (const node of region.querySelectorAll('h1,h2,h3,h4,h5,h6,p,li,dt,dd,blockquote,figcaption,summary')) {
       if (node.closest('[data-nova-field],nav,footer,[hidden],[aria-hidden="true"]') ||
@@ -1205,7 +1223,8 @@ function setup(form) {
         const marker = event.target.closest('[data-nova-field]');
         const inventory = [...targets(region)];
         const rich = inventory.filter(([handle,nodes])=>handle.startsWith('rich:') && (nodes.includes(event.target) || (handle.includes(':href:') && nodes.includes(event.target.closest('a')))));
-        const alternatives = rich.length ? rich : inventory.filter(([handle,nodes]) =>
+        const parents = rich.length ? inventory.filter(([handle,nodes])=>values[handle]?.formattedText && nodes.some(node=>node.contains(event.target))) : [];
+        const alternatives = rich.length ? [...rich,...parents] : inventory.filter(([handle,nodes]) =>
           nodes.some(node => marker ? node === marker : node.contains(event.target)));
         showChoices(alternatives.map(([handle]) => handle));
         if (rich.length > 1 && rich.some(([handle])=>/^rich:[^:]+:(href|src):/.test(handle))) {
@@ -1214,7 +1233,7 @@ function setup(form) {
           const chosen = index < 0 && initial ? initial : rich[(index+1) % rich.length];
           rich.splice(0,rich.length,chosen);
         }
-        const candidates = alternatives;
+        const candidates = rich.length ? rich : alternatives;
         if (candidates.length === 2) {
           const label = candidates.find(([handle]) => handle.startsWith('label:'));
           const destination = label && candidates.find(([handle]) => handle === label[0].slice(6));

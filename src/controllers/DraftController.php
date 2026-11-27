@@ -156,6 +156,7 @@ final class DraftController extends Controller
                 if (!$field instanceof \craft\ckeditor\Field) { continue; }
                 $capture ??= \InSpace\NovaCraft\DraftWriter::captureExample($entry);
                 $html = $capture['fields'][$field->handle]['value'] ?? '';
+                if (!isset($capture['fields'][$field->handle])) { $valueTypes[$field->handle] = 'formatted_example'; }
                 foreach (\InSpace\NovaCraft\RichText::fields($field->handle,$html) as $target=>$item) {
                     if (isset($item['labelField'])) { $richLinkLabels[$target] = $item['labelField']; }
                     $available[$target] = true;
@@ -240,7 +241,11 @@ final class DraftController extends Controller
                     }
                     continue;
                 }
-                if (($valueTypes[$handle] ?? '') === 'rich_text') { continue; }
+                if (in_array($valueTypes[$handle] ?? '',['rich_text','formatted_example'],true)) {
+                    $text = strip_tags($capture['fields'][$handle]['value'] ?? '');
+                    if ($text !== '') { $samples[$handle] = ['formattedText'=>html_entity_decode($text,ENT_QUOTES|ENT_HTML5,'UTF-8')]; }
+                    continue;
+                }
                 if ($value instanceof \craft\fields\data\LinkData) { $value = $value->getUrl(); }
                 if (is_string($value) && $value !== '') { $samples[$handle] = $value; }
             }

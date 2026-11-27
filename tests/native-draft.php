@@ -58,6 +58,37 @@ try {
         } finally { Craft::$app->getElements()->deleteElement($richDraft); }
     }
     $heading = 'rich:projectDetails:h2:1';
+    $firstArticle = '<h2>Inmeten</h2><p>Bekijk <a href="https://example.test/advies">ons advies</a>.</p>';
+    $secondArticle = '<h2>Montage</h2><p>Een <strong>ander</strong> advies.</p><h3>Hoe werkt het?</h3><p>Een toelichting.</p>';
+    if (!\InSpace\NovaCraft\RichText::validArticle($firstArticle) || !\InSpace\NovaCraft\RichText::validArticle($secondArticle)
+        || \InSpace\NovaCraft\RichText::validArticle('<craft-entry></craft-entry>')) {
+        throw new RuntimeException('Unexpected complete-article markup validation.');
+    }
+    $articlePlan = ['article_fields'=>['projectDetails'],'values'=>['projectDetails'=>$firstArticle],'omit_on_create'=>[]]+$richPlan;
+    $articleDelivery = ['url'=>'http://localhost:18751/atelierprojecten/'.$slug.'-article']+$delivery;
+    $articleId = DraftWriter::create($dir,$articleDelivery,$articlePlan,(string)$actor->id);
+    $getArticle = static fn()=>Entry::find()->id($articleId)->drafts()->status(null)->one();
+    try {
+        $article = $getArticle();
+        if (DraftWriter::fieldValue($article,'projectDetails',$articlePlan) !== $firstArticle) { throw new RuntimeException('Incomplete first article.'); }
+        $article->setFieldValue('editorNote','Redactionele notitie');
+        if (!Craft::$app->getElements()->saveElement($article)) { throw new RuntimeException('Editorial note save failed.'); }
+        $second = ['id'=>craft\helpers\StringHelper::UUID(),'version_number'=>2,'content_item_version_id'=>'102']+$articleDelivery;
+        $articlePlan['values']['projectDetails'] = $secondArticle;
+        foreach ([$second,$second] as $attempt) {
+            if (DraftWriter::create($dir,$attempt,$articlePlan,(string)$actor->id) !== $articleId) { throw new RuntimeException('Duplicate complete article.'); }
+        }
+        $article = $getArticle();
+        if (DraftWriter::fieldValue($article,'projectDetails',$articlePlan) !== $secondArticle || $article->editorNote !== 'Redactionele notitie') {
+            throw new RuntimeException('Complete article update or editorial note mismatch.');
+        }
+        $article->setFieldValue('projectDetails','<p>Handmatige correctie</p>');
+        if (!Craft::$app->getElements()->saveElement($article)) { throw new RuntimeException('Editorial body save failed.'); }
+        $third = ['id'=>craft\helpers\StringHelper::UUID(),'version_number'=>3,'content_item_version_id'=>'103']+$articleDelivery;
+        try { DraftWriter::create($dir,$third,$articlePlan,(string)$actor->id); throw new LogicException('Editorial body overwritten.'); }
+        catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'changed outside NOVA')) { throw $e; } }
+        if (DraftWriter::fieldValue($getArticle(),'projectDetails',$articlePlan) !== '<p>Handmatige correctie</p>') { throw new RuntimeException('Lost manual body change.'); }
+    } finally { Craft::$app->getElements()->deleteElement($getArticle()); }
     $emphasis = 'rich:projectDetails:strong:1';
     $linkText = 'rich:projectDetails:a:1';
     $lead = 'rich:projectDetails:run-p:1';

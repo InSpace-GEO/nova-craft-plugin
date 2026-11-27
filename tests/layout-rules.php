@@ -80,6 +80,10 @@ try {
     $menu = LayoutRules::handle($dir,$roleScope,'title',$read,$inventory);
     $richHeading = 'rich:projectDetails:h2:1';
     $richParagraph = 'rich:projectDetails:p:1';
+    $articleMenu = LayoutRules::handle($dir,$roleScope,'projectDetails',$read,
+        ['projectDetails'=>true,'embedded'=>true],['projectDetails'=>'rich_text','embedded'=>'formatted_example'])['purposes'];
+    check(isset($articleMenu['projectDetails']['content']) && !isset($articleMenu['embedded']['content']),
+        'Complete article mapping requires a captured formatted field.');
     $richInventory = array_fill_keys(array_keys(\InSpace\NovaCraft\RichText::fields('projectDetails',
         '<h2>Services</h2><h3>Local <em>projects</em></h3><p>Recent work</p>')),true);
     $richMenu = LayoutRules::handle($dir,$roleScope,$richHeading,['contentType'=>'category'] + $read,$richInventory)['purposes'];

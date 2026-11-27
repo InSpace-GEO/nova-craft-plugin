@@ -39,8 +39,9 @@ final class LayoutRules
         if (preg_match('/^rich:[^:]+:alt:[0-9]+$/D',$handle)) {
             return ['unmapped'=>'Keep existing description','omit'=>'Leave the image description empty on new entries','image_alt'=>'Image description','custom'=>'Custom purpose'];
         }
-        if ($valueType === 'rich_text') {
-            return ['unmapped'=>'Keep formatted content'] + ($optional ? ['omit'=>'Omit formatted content from new entries'] : []);
+        if (in_array($valueType,['rich_text','formatted_example'],true)) {
+            return ['unmapped'=>'Keep formatted content'] + ($optional ? ['omit'=>'Omit formatted content from new entries'] : [])
+                + ($valueType === 'rich_text' ? ['content'=>'Complete formatted article'] : []);
         }
         if (str_starts_with($valueType,'asset_url:')) {
             return ['unmapped'=>'Keep selected asset'] + ($optional ? ['omit'=>'Omit this image from new pages'] : [])
