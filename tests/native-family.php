@@ -22,18 +22,29 @@ if (!$regional) {
 $entries = Craft::$app->getEntries();
 $example = Entry::find()->section('zonadvies')->slug('screens')->one();
 $custom = in_array('--custom-sites',$argv,true);
-$handle = $custom ? 'atelierSelections' : 'atelierInternational';
+$allSites = in_array('--all-sites',$argv,true);
+$handle = $allSites ? 'atelierShared' : ($custom ? 'atelierSelections' : 'atelierInternational');
 $prefix = $custom ? 'projets' : 'atelier';
 $section = $entries->getSectionByHandle($handle);
 if (!$section) {
-    $section = new Section(['name'=>$custom ? 'Atelier par site' : 'Atelier international','handle'=>$handle,'type'=>Section::TYPE_CHANNEL,'propagationMethod'=>$custom ? PropagationMethod::Custom : PropagationMethod::None]);
+    $section = new Section(['name'=>$allSites ? 'Atelier partagé' : ($custom ? 'Atelier par site' : 'Atelier international'),'handle'=>$handle,
+        'type'=>Section::TYPE_CHANNEL,'propagationMethod'=>$allSites ? PropagationMethod::All : ($custom ? PropagationMethod::Custom : PropagationMethod::None)]);
     $section->setEntryTypes([$example->getType()]);
     $settings = [];
     foreach ([$primary,$regional] as $site) {
-        $settings[] = new Section_SiteSettings(['siteId'=>$site->id,'hasUrls'=>true,'uriFormat'=>$prefix.'/{slug}','template'=>'nova-demo/zonadvies','enabledByDefault'=>true]);
+        $settings[] = new Section_SiteSettings(['siteId'=>$site->id,'hasUrls'=>true,'uriFormat'=>($allSites ? 'atelier-partage' : $prefix).'/{slug}','template'=>'nova-demo/zonadvies','enabledByDefault'=>true]);
     }
     $section->setSiteSettings($settings);
     if (!$entries->saveSection($section)) { throw new RuntimeException(json_encode($section->getErrors())); }
+}
+if ($allSites) {
+    $entry = new Entry(['sectionId'=>$section->id,'typeId'=>$example->typeId,'siteId'=>$primary->id]);
+    foreach ([null,DraftWriter::captureExample($example)] as $capture) {
+        try { DraftWriter::checkSyncDesign($entry,$capture); throw new LogicException('Accepted an all-site design.'); }
+        catch (RuntimeException $error) { if (!str_contains($error->getMessage(),'selected Craft site only')) { throw $error; } }
+    }
+    echo "Rejected both live-example and captured designs for the all-site channel before synchronization.\n";
+    return;
 }
 $slug = 'nova-family-'.bin2hex(random_bytes(8));
 $actor = (string)Craft::$app->getUsers()->getUserByUsernameOrEmail('editor')->id;
@@ -97,6 +108,9 @@ try {
         $capture = null;
         $route = \InSpace\NovaCraft\TemplateSync::sectionRoute($shared,$capture);
         if (!$capture || ($route['path_prefix'] ?? null) !== '/fr/projets/') { throw new RuntimeException('Shared custom-site example lost its localized route.'); }
+        DraftWriter::checkSyncDesign($shared,$capture);
+        try { DraftWriter::checkSyncDesign($shared,null); throw new LogicException('Accepted duplication of a shared live example.'); }
+        catch (RuntimeException $error) { if (!str_contains($error->getMessage(),'selected Craft site only')) { throw $error; } }
     }
     echo "Verified translation-first handling, native original and French entry, site ownership, replay and conflicting regional destination.\n";
 } finally {

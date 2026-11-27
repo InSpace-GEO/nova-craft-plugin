@@ -195,6 +195,7 @@ final class DraftController extends Controller
                 }
                 if ((string)$projection['revision'] !== ($input['revision'] ?? null)) { throw new \RuntimeException('Reload the newer saved layout.'); }
                 $capture ??= \InSpace\NovaCraft\DraftWriter::captureExample($entry);
+                \InSpace\NovaCraft\DraftWriter::checkSyncDesign($entry,$capture);
                 if ($capture === null && ($entry->getIsDraft() || $entry->getStatus() !== 'live')) {
                     throw new \RuntimeException('This design needs a live example because Craft must duplicate its native fields during delivery.');
                 }

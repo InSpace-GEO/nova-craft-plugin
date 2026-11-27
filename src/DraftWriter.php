@@ -68,6 +68,19 @@ final class DraftWriter
         return array_column(ElementHelper::supportedSitesForElement($entry),'siteId') === [(int)$entry->siteId];
     }
 
+    private static function requireWritableDesign(Entry $entry): void
+    {
+        if ($entry->getSection()->type !== Section::TYPE_CHANNEL || !self::writesToSingleSite($entry)) {
+            throw new RuntimeException('The layout requires a channel that writes to the selected Craft site only.');
+        }
+    }
+
+    public static function checkSyncDesign(Entry $example, ?array $capture): void
+    {
+        $entry = $capture === null ? $example : self::restoreExample($capture,$example->siteId,$example->sectionId,$example->typeId);
+        self::requireWritableDesign($entry);
+    }
+
     public static function captureExample(Entry $entry): ?array
     {
         $sources = [];
@@ -374,10 +387,7 @@ final class DraftWriter
         if (!self::acceptsLanguage($language,$example->getSite(),Craft::$app->getSites()->getAllSites(false))) {
             throw new RuntimeException('The delivery language does not match the Craft site of this layout.');
         }
-        if ($example->getSection()->type !== Section::TYPE_CHANNEL
-            || !self::writesToSingleSite($example)) {
-            throw new RuntimeException('The layout requires a channel that writes to the selected Craft site only.');
-        }
+        self::requireWritableDesign($example);
         $url = $delivery['url'] ?? null;
         if (!is_string($url) || !filter_var($url,FILTER_VALIDATE_URL)) { throw new RuntimeException('A native destination URL is required.'); }
         if (!self::siteOwnsUrl($siteId,$url,Craft::$app->getSites()->getAllSites(false))) {
