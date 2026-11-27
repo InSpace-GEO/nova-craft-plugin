@@ -114,6 +114,9 @@ final class DraftWriter
                 $value = $entry->getFieldValue($field->handle)?->getRawContent();
                 // Embedded entries need Craft's native ownership and duplication handling.
                 if ($value && preg_match('/<craft-entry\b/i',$value)) { return null; }
+            } elseif ($field::class === \nystudio107\seomatic\fields\SeoSettings::class) {
+                // Keep the native per-entry settings alongside the other fields of the selected design.
+                $value = $field->serializeValue($entry->getFieldValue($field->handle),$entry);
             } elseif (NativeField::isRelation($field)) {
                 $value = array_map('intval',$field->serializeValue($entry->getFieldValue($field->handle),$entry));
             } else {

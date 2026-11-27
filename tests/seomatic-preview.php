@@ -86,7 +86,8 @@ try {
     if (\InSpace\NovaCraft\NativeField::customSeoSources($sample) !== [['field'=>$field->name,'property'=>'SEO title']]) {
         throw new RuntimeException('The mapper did not distinguish the example title override from the inherited description.');
     }
-    if (DraftWriter::captureExample($sample) !== null) { throw new RuntimeException('Expected native duplication for the SEO settings field.'); }
+    $captured = json_decode(json_encode(DraftWriter::captureExample($sample),JSON_THROW_ON_ERROR),true,flags:JSON_THROW_ON_ERROR);
+    if (!isset($captured['fields'][$field->handle])) { throw new RuntimeException('Missing synchronized SEO settings.'); }
     $fallbackPlan = ['scope'=>[$site->id,$sample->sectionId,$sample->typeId,$sample->id],'values'=>$values,'omit_on_create'=>[]];
     $fallbackId = DraftWriter::create($dir,['url'=>$url.'-copy','url_id'=>'103','content_item_id'=>'14']+$delivery,$fallbackPlan,(string)$user->id);
     $copy = Entry::find()->id($fallbackId)->siteId($site->id)->drafts(null)->status(null)->one();
@@ -99,9 +100,15 @@ try {
     if (\InSpace\NovaCraft\NativeField::customSeoSources($sample) !== [['field'=>$field->name,'property'=>'meta description']]) {
         throw new RuntimeException('The mapper did not identify the independent description override.');
     }
+    $capturedId = DraftWriter::create($dir,['url'=>$url.'-snapshot','url_id'=>'104','content_item_id'=>'15']+$delivery,
+        ['example'=>$captured]+$fallbackPlan,(string)$user->id);
+    $snapshot = Entry::find()->id($capturedId)->siteId($site->id)->drafts(null)->status(null)->one();
+    $verifyHead($snapshot,'Voorbeeldspecifieke titel',$values[$descriptionField],$values['title']);
+    echo "Verified a synchronized SEOmatic example after its live metadata changed.\n";
     echo "Verified how a custom SEOmatic title on a live example renders on a new native draft.\n";
     echo "Verified inherited metadata, an editorial title override, and an independently updated inherited description on the same draft.\n";
 } finally {
+    if (isset($snapshot) && $snapshot->slug === $slug.'-snapshot') { Craft::$app->getElements()->deleteElement($snapshot); }
     if (isset($copy) && $copy->slug === $slug.'-copy') { Craft::$app->getElements()->deleteElement($copy); }
     if (isset($sample) && $sample && $sample->slug === $slug.'-example') { Craft::$app->getElements()->deleteElement($sample); }
     if (isset($draft) && $draft->slug === $slug) { Craft::$app->getElements()->deleteElement($draft); }
