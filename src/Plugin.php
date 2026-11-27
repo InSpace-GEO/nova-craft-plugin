@@ -29,4 +29,22 @@ final class Plugin extends CraftPlugin
         }
         return ['id'=>(string)$entry->id,'title'=>$title,'url'=>$url,'uri'=>$entry->uri];
     }
+
+    public function exampleOptions(array $entries, bool $showPaths = false): array
+    {
+        $options = array_map([$this,'exampleOption'],$entries);
+        $titles = array_count_values(array_column($options,'title'));
+        foreach ($options as &$option) {
+            $option['label'] = $option['title'];
+            if (($showPaths || $titles[$option['title']] > 1) && $option['uri']) {
+                $option['label'] .= ' · /'.($option['uri'] === '__home__' ? '' : $option['uri']);
+            }
+        }
+        unset($option);
+        $labels = array_count_values(array_column($options,'label'));
+        foreach ($options as &$option) {
+            if ($labels[$option['label']] > 1) { $option['label'] .= ' · #'.$option['id']; }
+        }
+        return $options;
+    }
 }

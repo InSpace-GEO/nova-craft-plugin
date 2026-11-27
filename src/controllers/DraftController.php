@@ -27,10 +27,7 @@ final class DraftController extends Controller
             ->typeId((int)$request->getRequiredBodyParam('typeId'))
             ->andWhere(['or',['like','elements_sites.title',trim($term)],['like','elements_sites.uri',trim($term)]])
             ->orderBy(['elements.id'=>SORT_DESC])->limit(51);
-        $results = [];
-        foreach ($query->all() as $entry) {
-            $results[] = $plugin->exampleOption($entry);
-        }
+        $results = $plugin->exampleOptions($query->all(),true);
         return $this->asJson(['entries'=>array_slice($results,0,50),'more'=>count($results)>50]);
     }
 

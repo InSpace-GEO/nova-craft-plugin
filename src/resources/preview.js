@@ -787,7 +787,7 @@ function setupExampleSearch(form,entry) {
       if (query !== input.value.trim()) { status.textContent = ''; return; }
       results.replaceChildren(new Option('Choose a matching entry',''));
       for (const item of entries) {
-        const option = new Option(item.uri ? item.title + ' · /' + item.uri : item.title,item.id);
+        const option = new Option(item.label ?? item.title,item.id);
         option.dataset.url = item.url || '';
         results.add(option);
       }

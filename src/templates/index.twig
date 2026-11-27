@@ -76,7 +76,7 @@
         {{ hiddenInput('siteId', mappingSite.id) }}
         <div class="nova-controls">
           <label class="nova-example-picker">Example entry<select name="entryId" required>
-          {% for entry in examples %}{% set option = nova.exampleOption(entry) %}<option value="{{ option.id }}" data-url="{{ option.url }}">{{ option.title }}</option>{% endfor %}
+          {% for option in nova.exampleOptions(examples) %}<option value="{{ option.id }}" data-url="{{ option.url }}">{{ option.label }}</option>{% endfor %}
           </select></label>
           <div class="nova-example-search" data-example-search data-section="{{ section.id }}" data-type-id="{{ entryType.id }}">
             <label>Find an example by title or page path<input type="search" maxlength="200"></label>
