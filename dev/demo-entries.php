@@ -35,6 +35,10 @@ foreach ($fixtures as $fixture) {
         'measureContact'=>[\craft\fields\Link::class,['name'=>'Afspraak per e-mail','types'=>['email'],'showLabelField'=>true],
             ['type'=>'email','value'=>'mailto:meten@example.test?subject=Inmeten','label'=>'Vraag een meetafspraak aan']],
     ] : [];
+    if ($fixture['slug'] === 'inmeetadvies') {
+        $specs['browserCopy'] = [PlainText::class,['name'=>'SEO-titel'],'Twee ramen opmeten'];
+        $specs['searchSnippet'] = [PlainText::class,['name'=>'Metabeschrijving'],'Zo meet je twee ramen voor zonwering.'];
+    }
     if ($fixture['slug'] === 'materiaalnotities') {
         $blockType = $entries->getEntryTypeByHandle('novaMateriaalstap');
         if (!$blockType) {

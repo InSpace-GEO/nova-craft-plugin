@@ -447,7 +447,7 @@ try {
         throw new RuntimeException('Expected two independent layout instances of the same Craft field.');
     }
     $instancePlan = ['scope'=>[$site->id,$measurement->sectionId,$measurement->typeId,$measurement->id],
-        'values'=>['upstairsHeading'=>'Eerste verdieping'],'omit_on_create'=>[],
+        'values'=>['upstairsHeading'=>'Eerste verdieping','browserCopy'=>'Inmeten & bestellen','searchSnippet'=>'Controleer beide raamopeningen.'],'omit_on_create'=>[],
         'instances'=>['upstairsHeading'=>$upstairs['instance']]];
     $instanceDelivery = ['url'=>rtrim($site->getBaseUrl(),'/').'/inmeetadvies/'.$slug,'publication_status'=>'publish']+$delivery;
     $swapped = ['instances'=>['upstairsHeading'=>$downstairs['instance']]]+$instancePlan;
@@ -459,6 +459,9 @@ try {
     if (!str_contains($html,'<h2>Benedenraam</h2>') || !str_contains($html,'<h2>Eerste verdieping</h2>')
         || $instance->upstairsHeading !== 'Eerste verdieping' || $measurement->upstairsHeading !== 'Bovenraam') {
         throw new RuntimeException('Publication changed the wrong instance of the shared field.');
+    }
+    if (!str_contains($html,'<title>Inmeten &amp; bestellen</title>') || !str_contains($html,'<meta name="description" content="Controleer beide raamopeningen.">')) {
+        throw new RuntimeException('Published SEO title or description did not reach the page head.');
     }
     echo "Verified independent handles, identity drift rejection and published output for repeated Craft field instances.\n";
 } finally {

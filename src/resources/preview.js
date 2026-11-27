@@ -233,12 +233,6 @@ function setupRules(form) {
   let ticket = 0;
 
 
-  function seoSource(handle) {
-    const key = handle.replace(/_/g, '').toLowerCase();
-    if (['seotitle', 'metatitle'].includes(key)) return 'title';
-    if (['seodescription', 'metadescription'].includes(key)) return 'meta_description';
-    return null;
-  }
   function movingFrom(target) {
     return Object.keys(model.repairs).find(handle => model.repairs[handle] === target && target !== '');
   }
@@ -410,7 +404,7 @@ function setupRules(form) {
   function renderSeo() {
     seo.replaceChildren();
     for (const dest of field.options) {
-      const source = seoSource(dest.value);
+      const source = model.seoSources[dest.value];
       if (!source) continue;
       const handle = dest.value;
       const row = document.createElement('div');
@@ -445,7 +439,7 @@ function setupRules(form) {
     if (value.purpose === 'custom') value.label = label.value;
     dirty(field.value, value);
     renderField();
-    if (seoSource(field.value)) renderSeo();
+    if (model.seoSources[field.value]) renderSeo();
   }
   async function load(operation = 'read') {
     if (!entry.value || shell.dataset.step !== '3') return;
@@ -519,10 +513,10 @@ function setupRules(form) {
         throw new Error(reason);
       }
       if (!Number.isInteger(result.revision) || !result.purposes || !result.fields) throw new Error();
-      const next = {templateInstructions:result.templateInstructions || '', savedInstructions:result.templateInstructions || '', differentExample:result.differentExample, revision:result.revision, purposes:result.purposes, requiredFields:result.requiredFields || [], fields:result.fields, previewValues:result.previewValues, changes:Object.create(null), repairs:Object.create(null)};
+      const next = {templateInstructions:result.templateInstructions || '', savedInstructions:result.templateInstructions || '', differentExample:result.differentExample, revision:result.revision, purposes:result.purposes, seoSources:Object.assign(Object.create(null),result.seoSources), requiredFields:result.requiredFields || [], fields:result.fields, previewValues:result.previewValues, changes:Object.create(null), repairs:Object.create(null)};
       if (!result.revision) {
         for (const handle of Object.keys(result.purposes)) {
-          const source = seoSource(handle);
+          const source = next.seoSources[handle];
           if (source) next.changes[handle] = {purpose:source, instructions:''};
         }
       }

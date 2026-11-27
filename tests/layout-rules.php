@@ -71,6 +71,10 @@ try {
     $roleScope = ['role compatibility'];
     $inventory = ['title'=>false,'intro'=>true,'bodyHeading'=>true,'seoTitle'=>true,'meta_description'=>true];
     $menu = LayoutRules::handle($dir,$roleScope,'title',$read,$inventory);
+    $seo = LayoutRules::handle($dir,$roleScope,'title',$read,$inventory + ['browserCopy'=>true,'searchSnippet'=>true,'seoDescription'=>true],
+        ['seoDescription'=>'assets'],false,['browserCopy'=>'SEO-titel','searchSnippet'=>'Meta description']);
+    check($seo['seoSources'] === ['seoTitle'=>'title','meta_description'=>'meta_description','browserCopy'=>'title','searchSnippet'=>'meta_description'],
+        'SEO suggestions must identify native text fields by handle or display name and skip incompatible field types.');
     check(array_keys($menu['purposes']['title']) === ['unmapped','h1','title','custom'], 'Native title menu differs.');
     check(!isset($menu['purposes']['seoTitle']['intro']) && isset($menu['purposes']['seoTitle']['title']), 'SEO title menu differs.');
     check(isset($menu['purposes']['bodyHeading']['cta']) && !isset($menu['purposes']['bodyHeading']['content']), 'Inline purposes differ.');

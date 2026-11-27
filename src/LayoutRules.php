@@ -254,8 +254,25 @@ final class LayoutRules
             } elseif (($input['operation'] ?? '') !== 'read') {
                 throw new InvalidArgumentException('Unknown layout operation.');
             }
+            // An installation may give its SEO fields custom handles and localized display names.
+            $seoSources = [];
+            foreach ($available as $handle => $optional) {
+                if (($valueTypes[$handle] ?? 'text') !== 'text' || $handle === 'title' || str_contains($handle, ':')) { continue; }
+                foreach ([$handle, $labels[$handle] ?? ''] as $name) {
+                    $source = match (strtolower(preg_replace('/[ _-]+/', '', trim($name)))) {
+                        'seotitle', 'metatitle', 'seotitel', 'metatitel' => 'title',
+                        'seodescription', 'metadescription', 'seobeschrijving', 'metabeschrijving' => 'meta_description',
+                        default => null,
+                    };
+                    if ($source !== null) {
+                        $seoSources[$handle] = $source;
+                        break;
+                    }
+                }
+            }
             return ['differentExample'=>$switchExample && $layout['source'] !== $scope, 'revision' => $layout['revision'], 'templateInstructions' => $layout['templateInstructions'] ?? '', 'rule' => $layout['fields'][$field] ?? null, 'mappedFields' => array_keys(array_filter($layout['fields'], fn ($rule) => $rule['purpose'] !== 'omit')),
                 'omittedFields' => array_keys(array_filter($layout['fields'], fn ($rule) => $rule['purpose'] === 'omit')),
+                'seoSources' => $seoSources,
                 'requiredFields' => array_keys(array_filter($available,fn ($optional) => !$optional)),
                 'fields' => $layout['fields'], 'purposes' => array_combine(array_keys($available),
                     array_map(fn ($handle) => self::purposes($handle, $type, $available[$handle],$valueTypes[$handle] ?? 'text'), array_keys($available)))];
