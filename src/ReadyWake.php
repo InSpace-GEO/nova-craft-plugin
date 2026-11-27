@@ -85,14 +85,22 @@ final class ReadyWake
         if (!function_exists('proc_open') || !function_exists('proc_close') || !is_executable($binary) || !is_readable($script)) {
             return false;
         }
-        register_shutdown_function(static function () use ($binary,$root,$script) {
-            ignore_user_abort(true);
-            if (function_exists('fastcgi_finish_request')) { fastcgi_finish_request(); }
-            elseif (function_exists('litespeed_finish_request')) { litespeed_finish_request(); }
+        // Acknowledge only after PHP has created the process. A failed launch leaves the durable wake available for retry.
+        try {
             $process = proc_open([$binary,$script,'--consume-ready'],[
                 0=>['pipe','r'],1=>['file','php://stderr','a'],2=>['file','php://stderr','a']
             ],$pipes,$root);
-            if (is_resource($process)) { fclose($pipes[0]); proc_close($process); }
+        } catch (\ErrorException $error) {
+            // CMS error handlers can promote process-launch warnings to exceptions.
+            return false;
+        }
+        if (!is_resource($process)) { return false; }
+        fclose($pipes[0]);
+        register_shutdown_function(static function () use ($process) {
+            ignore_user_abort(true);
+            if (function_exists('fastcgi_finish_request')) { fastcgi_finish_request(); }
+            elseif (function_exists('litespeed_finish_request')) { litespeed_finish_request(); }
+            proc_close($process);
         });
         return true;
     }
