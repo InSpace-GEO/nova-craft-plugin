@@ -236,7 +236,7 @@ final class DraftController extends Controller
                 if ($value instanceof \craft\fields\data\LinkData) { $value = $value->getUrl(); }
                 if (is_string($value) && $value !== '') { $samples[$handle] = $value; }
             }
-            return $this->asJson($layout + ['previewValues'=>$samples,'matrixLabels'=>$matrixLabels+$richLabels,'matrixTypes'=>$matrixTypes,'sectionPrefix'=>$route['path_prefix'] ?? null]);
+            return $this->asJson($layout + ['previewValues'=>$samples,'customSeoSources'=>NativeField::customSeoSources($entry),'matrixLabels'=>$matrixLabels+$richLabels,'matrixTypes'=>$matrixTypes,'sectionPrefix'=>$route['path_prefix'] ?? null]);
         } catch (\InvalidArgumentException|\RuntimeException $error) {
             Craft::$app->getResponse()->setStatusCode(422);
             return $this->asJson(['error'=>$error->getMessage()]);

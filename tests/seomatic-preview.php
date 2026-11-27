@@ -77,8 +77,33 @@ try {
     $nextValues = [$descriptionField=>'Nieuwe beschrijving van de leeshoek.',$titleField=>'Nieuwe onderliggende titel']+$values;
     if (DraftWriter::create($dir,$next,['values'=>$nextValues]+$plan,(string)$user->id) !== $id) { throw new RuntimeException('Draft identity changed.'); }
     $verifyHead($draft,$editorTitle,$nextValues[$descriptionField],$values['title']);
+    $sampleSlug = $slug.'-example';
+    $sample = Craft::$app->getElements()->duplicateElement($source,['title'=>'Local SEO example','slug'=>$sampleSlug],false);
+    if ($sample->getStatus() !== 'live' || $sample->slug !== $sampleSlug || $sample->id === $source->id) { throw new RuntimeException('Expected a separate local example.'); }
+    $sample->setFieldValue($field->handle,['metaGlobalVars'=>['seoTitle'=>'Voorbeeldspecifieke titel'],'metaBundleSettings'=>['seoTitleSource'=>'fromCustom']]);
+    if (!Craft::$app->getElements()->saveElement($sample)) { throw new RuntimeException('Could not configure the example override.'); }
+    $sample = Entry::find()->id($sample->id)->siteId($site->id)->one();
+    if (\InSpace\NovaCraft\NativeField::customSeoSources($sample) !== [['field'=>$field->name,'property'=>'SEO title']]) {
+        throw new RuntimeException('The mapper did not distinguish the example title override from the inherited description.');
+    }
+    if (DraftWriter::captureExample($sample) !== null) { throw new RuntimeException('Expected native duplication for the SEO settings field.'); }
+    $fallbackPlan = ['scope'=>[$site->id,$sample->sectionId,$sample->typeId,$sample->id],'values'=>$values,'omit_on_create'=>[]];
+    $fallbackId = DraftWriter::create($dir,['url'=>$url.'-copy','url_id'=>'103','content_item_id'=>'14']+$delivery,$fallbackPlan,(string)$user->id);
+    $copy = Entry::find()->id($fallbackId)->siteId($site->id)->drafts(null)->status(null)->one();
+    if (!$copy?->getIsUnpublishedDraft() || $copy->getFieldValue($titleField) !== $values[$titleField]) { throw new RuntimeException('Missing mapped title on the native review copy.'); }
+    $verifyHead($copy,'Voorbeeldspecifieke titel',$values[$descriptionField],$values['title']);
+    $sample->setFieldValue($field->handle,['metaGlobalVars'=>['seoDescription'=>'Deze beschrijving hoort bij het voorbeeld.'],
+        'metaBundleSettings'=>['seoDescriptionSource'=>'fromCustom']]);
+    if (!Craft::$app->getElements()->saveElement($sample)) { throw new RuntimeException('Could not change the example description.'); }
+    $sample = Entry::find()->id($sample->id)->siteId($site->id)->one();
+    if (\InSpace\NovaCraft\NativeField::customSeoSources($sample) !== [['field'=>$field->name,'property'=>'meta description']]) {
+        throw new RuntimeException('The mapper did not identify the independent description override.');
+    }
+    echo "Verified how a custom SEOmatic title on a live example renders on a new native draft.\n";
     echo "Verified inherited metadata, an editorial title override, and an independently updated inherited description on the same draft.\n";
 } finally {
+    if (isset($copy) && $copy->slug === $slug.'-copy') { Craft::$app->getElements()->deleteElement($copy); }
+    if (isset($sample) && $sample && $sample->slug === $slug.'-example') { Craft::$app->getElements()->deleteElement($sample); }
     if (isset($draft) && $draft->slug === $slug) { Craft::$app->getElements()->deleteElement($draft); }
     if (isset($originalElements)) {
         $tab->setElements($originalElements);

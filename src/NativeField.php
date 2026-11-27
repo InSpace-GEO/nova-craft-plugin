@@ -6,6 +6,22 @@ use craft\fields\PlainText;
 
 final class NativeField
 {
+    public static function customSeoSources(\craft\elements\Entry $entry): array
+    {
+        $sources = [];
+        foreach ($entry->getFieldLayout()->getCustomFields() as $field) {
+            if (!$field instanceof \nystudio107\seomatic\fields\SeoSettings) { continue; }
+            $bundle = $entry->getFieldValue($field->handle);
+            foreach (['seoTitle'=>'SEO title','seoDescription'=>'meta description'] as $property=>$label) {
+                if (($bundle->metaBundleSettings->{$property.'Source'} ?? null) === 'fromCustom'
+                    && is_string($bundle->metaGlobalVars->$property ?? null) && trim($bundle->metaGlobalVars->$property) !== '') {
+                    $sources[] = ['field'=>$field->name,'property'=>$label];
+                }
+            }
+        }
+        return $sources;
+    }
+
     public const RELATION_TYPES = [\craft\fields\Entries::class,\craft\fields\Categories::class,\craft\fields\Assets::class];
 
     public static function isRelation(?\craft\base\FieldInterface $field): bool

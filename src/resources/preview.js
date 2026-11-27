@@ -455,6 +455,11 @@ function setupRules(form) {
   }
   function renderSeo(focusHandle) {
     seo.replaceChildren();
+    for (const source of model.customSeoSources || []) {
+      const note = document.createElement('p');
+      note.textContent = `This example uses a custom ${source.property} in “${source.field}”. Craft copies that override to new drafts. To use the mapped value, choose an example that inherits its ${source.property}.`;
+      seo.append(note);
+    }
     const available = [];
     for (const dest of field.options) {
       const handle = dest.value;
@@ -617,6 +622,7 @@ function setupRules(form) {
       }
       if (seq !== ticket && operation === 'read') return;
       next.matrixLabels = result.matrixLabels;
+      next.customSeoSources = result.customSeoSources;
       next.matrixTypes = result.matrixTypes;
       next.sectionPrefix = result.sectionPrefix;
       next.layoutOwner = result.layoutOwner;
