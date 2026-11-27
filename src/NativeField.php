@@ -6,6 +6,28 @@ use craft\fields\PlainText;
 
 final class NativeField
 {
+    public static function sectionSeoSources(\craft\elements\Entry $entry): array
+    {
+        if (!\Craft::$app->getPlugins()->isPluginEnabled('seomatic')) { return []; }
+        $bundle = \nystudio107\seomatic\Seomatic::$plugin->metaBundles->getContentMetaBundleForElement($entry);
+        $sources = [];
+        foreach (['seoTitle'=>'SEO title','seoDescription'=>'meta description'] as $property=>$label) {
+            $expression = $bundle->metaGlobalVars->$property ?? null;
+            // Describe only direct field expressions and ordered Twig fallback chains.
+            $reference = 'entry\.[a-zA-Z_][a-zA-Z0-9_]*';
+            if (!is_string($expression) || !preg_match('/^\s*\{\{\s*('.$reference.'(?:\s*\?:\s*'.$reference.')*)\s*\}\}\s*$/D',$expression,$matches)) { continue; }
+            $fields = [];
+            foreach (preg_split('/\s*\?:\s*/',$matches[1]) as $referenceName) {
+                $handle = substr($referenceName,6);
+                $name = $handle === 'title' ? 'Entry title' : $entry->getFieldLayout()->getFieldByHandle($handle)?->name;
+                if ($name === null) { continue 2; }
+                $fields[] = $name.' ('.$handle.')';
+            }
+            $sources[] = ['property'=>$label,'fields'=>$fields];
+        }
+        return $sources;
+    }
+
     public static function customSeoSources(\craft\elements\Entry $entry): array
     {
         $sources = [];

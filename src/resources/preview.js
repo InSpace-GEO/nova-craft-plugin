@@ -455,6 +455,11 @@ function setupRules(form) {
   }
   function renderSeo(focusHandle) {
     seo.replaceChildren();
+    for (const source of model.sectionSeoSources || []) {
+      const note = document.createElement('p');
+      note.textContent = `For the inherited ${source.property}, SEOmatic uses ${source.fields.join(', then ')}.`;
+      seo.append(note);
+    }
     for (const source of model.customSeoSources || []) {
       const note = document.createElement('p');
       note.textContent = `This example uses a custom ${source.property} in “${source.field}”. Craft copies that override to new drafts. To use the mapped value, choose an example that inherits its ${source.property}.`;
@@ -623,6 +628,7 @@ function setupRules(form) {
       if (seq !== ticket && operation === 'read') return;
       next.matrixLabels = result.matrixLabels;
       next.customSeoSources = result.customSeoSources;
+      next.sectionSeoSources = result.sectionSeoSources;
       next.matrixTypes = result.matrixTypes;
       next.sectionPrefix = result.sectionPrefix;
       next.layoutOwner = result.layoutOwner;

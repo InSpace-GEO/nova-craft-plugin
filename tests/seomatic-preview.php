@@ -56,6 +56,14 @@ $verifyHead = static function (Entry $draft,string $seoTitle,string $description
     }
 };
 try {
+    $sectionSources = \InSpace\NovaCraft\NativeField::sectionSeoSources($source);
+    foreach (['SEO title'=>$titleField,'meta description'=>$descriptionField] as $property=>$handle) {
+        $expected = $source->getFieldLayout()->getFieldByHandle($handle)->name.' ('.$handle.')';
+        $fields = array_column($sectionSources,'fields','property')[$property] ?? [];
+        if (($fields[0] ?? null) !== $expected || ($article && $property === 'SEO title' && end($fields) !== 'Entry title (title)')) {
+            throw new RuntimeException('The metadata panel did not identify the configured section field order for '.$property);
+        }
+    }
     $id = DraftWriter::create($dir,$delivery,$plan,(string)$user->id);
     $draft = Entry::find()->id($id)->drafts(null)->status(null)->one();
     if (!$draft || !$draft->getIsUnpublishedDraft() || $draft->getUrl() !== $url) { throw new RuntimeException('Expected an unpublished article at the mapped route.'); }
