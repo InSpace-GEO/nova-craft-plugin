@@ -112,6 +112,7 @@ final class DraftController extends Controller
         $scope = [$entry->siteId, $entry->sectionId, $entry->typeId, $entry->id];
         $available = $entry->getType()->hasTitleField ? ['title'=>false] : [];
         $valueTypes = [];
+        $imageDestinations = [];
         $labels = ['title'=>'Entry title'];
         foreach ($entry->getFieldLayout()->getCustomFields() as $field) {
             if ($field instanceof \craft\fields\Link && $field->showLabelField) {
@@ -121,7 +122,13 @@ final class DraftController extends Controller
             if (NativeField::isRelation($field)) {
                 $available[$field->handle] = NativeField::optionalRelation($field);
                 $labels[$field->handle] = $field->name;
-                $valueTypes[$field->handle] = $field instanceof \craft\fields\Assets ? (($volume = NativeField::imageVolume($field)) ? 'asset_url:'.$volume : 'assets') : 'relation';
+                $valueTypes[$field->handle] = $field instanceof \craft\fields\Assets ? 'assets' : 'relation';
+                if ($volumeUid = NativeField::imageVolume($field)) {
+                    $valueTypes[$field->handle] = 'asset_url:'.$volumeUid;
+                    $volume = Craft::$app->getVolumes()->getVolumeByUid($volumeUid);
+                    $site = $field->targetSiteId ? Craft::$app->getSites()->getSiteByUid($field->targetSiteId) : $entry->getSite();
+                    if ($volume && $site) { $imageDestinations[$field->handle] = ['volume'=>$volume->name,'site'=>$site->name]; }
+                }
             } elseif ($type = NativeField::valueType($field)) {
                 $labels[$field->handle] = $field->name;
                 $valueTypes[$field->handle] = $type;
@@ -240,7 +247,7 @@ final class DraftController extends Controller
             $sections = NativeField::sectionSeoSources($entry);
             $overrides = NativeField::customSeoSources($entry);
             return $this->asJson($layout + ['previewValues'=>$samples,'customSeoSources'=>$overrides,'sectionSeoSources'=>$sections,
-                'initialSeoMappings'=>NativeField::initialSeoMappings($layout['seoSources'],$sections,$overrides),
+                'initialSeoMappings'=>NativeField::initialSeoMappings($layout['seoSources'],$sections,$overrides),'imageDestinations'=>$imageDestinations,
                 'matrixLabels'=>$matrixLabels+$richLabels,'matrixTypes'=>$matrixTypes,'sectionPrefix'=>$route['path_prefix'] ?? null]);
         } catch (\InvalidArgumentException|\RuntimeException $error) {
             Craft::$app->getResponse()->setStatusCode(422);

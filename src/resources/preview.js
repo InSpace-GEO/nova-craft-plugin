@@ -400,6 +400,12 @@ function setupRules(form) {
     if (!(current.purpose in options)) options[current.purpose] = 'Existing mapping: ' + current.purpose;
     purpose.replaceChildren(...Object.entries(options).map(([value, text]) => new Option(text, value)));
     purpose.value = current.purpose;
+    const imageDestination = model.imageDestinations?.[handle];
+    const imageNote = form.querySelector('[data-image-destination]');
+    if (imageNote) {
+      imageNote.hidden = !imageDestination || current.purpose !== 'image_url';
+      imageNote.textContent = imageNote.hidden ? '' : `Use the original URL of an image the posting user can select in “${imageDestination.volume}” on “${imageDestination.site}”. Import new images into that volume before delivery.`;
+    }
     const mapped = !['unmapped','omit'].includes(current.purpose);
     required.closest('label').hidden = !mapped;
     required.disabled = model.requiredFields.includes(handle);
@@ -627,6 +633,7 @@ function setupRules(form) {
       if (seq !== ticket && operation === 'read') return;
       next.matrixLabels = result.matrixLabels;
       next.customSeoSources = result.customSeoSources;
+      next.imageDestinations = result.imageDestinations;
       next.sectionSeoSources = result.sectionSeoSources;
       next.matrixTypes = result.matrixTypes;
       next.sectionPrefix = result.sectionPrefix;
