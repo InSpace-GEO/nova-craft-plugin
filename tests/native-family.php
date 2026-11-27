@@ -1,0 +1,74 @@
+<?php
+use craft\elements\Entry;
+use craft\enums\PropagationMethod;
+use craft\models\Section;
+use craft\models\Section_SiteSettings;
+use craft\models\Site;
+use InSpace\NovaCraft\DraftWriter;
+use InSpace\NovaCraft\WaitingForOriginal;
+
+require '/app/bootstrap.php';
+require CRAFT_VENDOR_PATH.'/craftcms/cms/bootstrap/console.php';
+set_exception_handler(static function (Throwable $e) { fwrite(STDERR,$e->getMessage().PHP_EOL); exit(1); });
+$sites = Craft::$app->getSites();
+$primary = $sites->getPrimarySite();
+if (rtrim($primary->getBaseUrl(),'/') !== 'http://localhost:18751') { throw new RuntimeException('Local Craft preview required.'); }
+$regional = $sites->getSiteByHandle('novaFrenchPreview');
+if (!$regional) {
+    $regional = new Site(['name'=>'Atelier français','handle'=>'novaFrenchPreview','language'=>'fr','groupId'=>$primary->groupId,
+        'baseUrl'=>'http://localhost:18751/fr/']);
+    if (!$sites->saveSite($regional)) { throw new RuntimeException(json_encode($regional->getErrors())); }
+}
+$entries = Craft::$app->getEntries();
+$example = Entry::find()->section('zonadvies')->slug('screens')->one();
+$section = $entries->getSectionByHandle('atelierInternational');
+if (!$section) {
+    $section = new Section(['name'=>'Atelier international','handle'=>'atelierInternational','type'=>Section::TYPE_CHANNEL,'propagationMethod'=>PropagationMethod::None]);
+    $section->setEntryTypes([$example->getType()]);
+    $settings = [];
+    foreach ([$primary,$regional] as $site) {
+        $settings[] = new Section_SiteSettings(['siteId'=>$site->id,'hasUrls'=>true,'uriFormat'=>'atelier/{slug}','template'=>'nova-demo/zonadvies','enabledByDefault'=>true]);
+    }
+    $section->setSiteSettings($settings);
+    if (!$entries->saveSection($section)) { throw new RuntimeException(json_encode($section->getErrors())); }
+}
+$slug = 'nova-family-'.bin2hex(random_bytes(8));
+$actor = (string)Craft::$app->getUsers()->getUserByUsernameOrEmail('editor')->id;
+$plan = ['scope'=>[$primary->id,$section->id,$example->typeId,0],'example'=>DraftWriter::captureExample($example),
+    'values'=>['title'=>'Studio project'],'omit_on_create'=>[]];
+$translated = ['scope'=>[$regional->id,$section->id,$example->typeId,0],'values'=>['title'=>'Projet en français']]+$plan;
+$url = rtrim($primary->getBaseUrl(),'/').'/atelier/'.$slug;
+$family = ['url_group_id'=>'55','primary_url_id'=>'100','primary_language'=>$primary->language,'primary_url'=>$url];
+$source = ['id'=>'00000000-0000-4000-8000-000000000001','site_id'=>'00000000-0000-4000-8000-000000000002',
+    'client_id'=>'11','domain_id'=>'12','content_item_id'=>'13','version_number'=>1,'url_family'=>$family,
+    'url_id'=>'100','content_item_version_id'=>'101','source_sha256'=>str_repeat('e',64),
+    'language'=>$primary->language,'url'=>$url,'publication_status'=>'publish'];
+$member = ['id'=>'00000000-0000-4000-8000-000000000003','content_item_id'=>'20','url_id'=>'200','language'=>'fr',
+    'url'=>rtrim($regional->getBaseUrl(),'/').'/atelier/'.$slug]+$source;
+if (in_array('--legacy',$argv,true)) { unset($source['url_family']); }
+$directory = sys_get_temp_dir().'/'.$slug;
+$created = [];
+try {
+    try { DraftWriter::create($directory,$member,$translated,$actor,true); throw new LogicException('Created a translation without its original.'); }
+    catch (WaitingForOriginal $e) { if ($e->family !== $family) { throw $e; } }
+    foreach ([[$source,$plan],[$member,$translated]] as [$delivery,$design]) {
+        $id = DraftWriter::create($directory,$delivery,$design,$actor,true);
+        $entry = Entry::find()->id($id)->siteId($design['scope'][0])->one();
+        if ($entry) { $created[] = $entry; }
+        if (!$entry || $entry->title !== $design['values']['title'] || $entry->getUrl() !== $delivery['url']
+            || DraftWriter::create($directory,$delivery,$design,$actor,true) !== $id) { throw new RuntimeException('Localized replay or native route mismatch.'); }
+    }
+    $updated = ['id'=>'00000000-0000-4000-8000-000000000004','content_item_version_id'=>'202','version_number'=>2]+$member;
+    $revision = DraftWriter::create($directory,$updated,['values'=>['title'=>'Projet révisé']]+$translated,$actor,true,true);
+    if ($revision !== (string)$created[1]->id || Entry::find()->id($revision)->siteId($regional->id)->one()?->title !== 'Projet révisé'
+        || Entry::find()->id($created[0]->id)->siteId($primary->id)->one()?->title !== 'Studio project') {
+        throw new RuntimeException('Updating the French entry changed the wrong site or entry.');
+    }
+    try { DraftWriter::create($directory,['url'=>$member['url'].'-second','url_id'=>'201']+$member,$translated,$actor,true); throw new LogicException('Reserved two regional entries for one family.'); }
+    catch (RuntimeException $e) { if (!str_contains($e->getMessage(),'different entry owns')) { throw $e; } }
+    echo "Verified translation-first handling, native original and French entry, site ownership, replay and conflicting regional destination.\n";
+} finally {
+    foreach ($created as $entry) { if ($entry->slug === $slug) { Craft::$app->getElements()->deleteElement($entry); } }
+    foreach (glob($directory.'/*') as $file) { unlink($file); }
+    if (is_dir($directory)) { rmdir($directory); }
+}

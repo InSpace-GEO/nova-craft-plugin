@@ -150,6 +150,13 @@ try {
             $nativeId = ($worker || $report)
                 ? \InSpace\NovaCraft\Connection::deliverDraft($directory,$key,$base,$site,$bytes,$actorId,$headers['x-nova-attempt-id'][0],$headers['etag'][0],$ready,$publication)
                 : \InSpace\NovaCraft\Connection::createDraft($directory,$key,$base,$site,$snapshot,$actorId);
+            if (\InSpace\NovaCraft\DraftWriter::primaryFamily($snapshot) !== null) {
+                $result['original_family'] = \InSpace\NovaCraft\WaitingForOriginal::key($snapshot['url_family']);
+            }
+            if (!isset($snapshot['url_family']) && ($publication['native']['type'] ?? null) === 'entry') {
+                $result['original_slot'] = ':'.$snapshot['url_id'].':'.strtolower(str_replace('_','-',$snapshot['language']));
+                $result['original_url'] = $snapshot['url'];
+            }
             $public = ($publication['cms_status'] ?? null) === 'live';
             $result[$public ? 'entry_id' : 'draft_id'] = $nativeId;
             if ($worker || $report) {

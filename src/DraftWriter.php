@@ -173,7 +173,10 @@ final class DraftWriter
         if (($original && !$sameUrl) || (!$original && $sameUrl && preg_match('~^https?://~i',$primary))) {
             throw new RuntimeException('The primary URL differs from the family identity.');
         }
-        if (!$original) { throw new RuntimeException('This delivery requires a linked Craft translation.'); }
+        if (!$original) {
+            if ($family['primary_url_id'] === $delivery['url_id']) { throw new RuntimeException('The primary language differs from the family identity.'); }
+            return null;
+        }
         return $family['url_group_id'];
     }
 
@@ -205,6 +208,97 @@ final class DraftWriter
                 self::store($path,$record);
             }
             if (!$reserved) { self::store($family,$pin); }
+        } finally { fclose($lock); }
+    }
+
+    private static function recoverOriginal(string $directory,array $family,array $owner,Entry $example,User $actor): void
+    {
+        $sites = Craft::$app->getSites()->getAllSites(false);
+        $matches = [];
+        foreach ($sites as $site) {
+            if ($site->id === $example->siteId || !$site->hasUrls) { continue; }
+            $language = strtolower(str_replace('_','-',$site->language));
+            if (!in_array(strtolower($family['primary_language']),[$language,explode('-',$language)[0]],true)) { continue; }
+            $base = rtrim($site->getBaseUrl(),'/').'/';
+            $primary = $family['primary_url'];
+            if (!preg_match('~^https?://~i',$primary)) {
+                $basePath = parse_url($base,PHP_URL_PATH) ?: '/';
+                $primary = substr($base,0,-strlen($basePath)).'/'.ltrim($primary,'/');
+            }
+            $primary = rtrim($primary,'/');
+            if (!str_starts_with($primary,$base) || !self::siteOwnsUrl($site->id,$primary,$sites)) { continue; }
+            $uri = substr($primary,strlen($base));
+            $path = $directory.'/'.hash('sha256',json_encode([$site->id,$uri],JSON_THROW_ON_ERROR));
+            if (!is_file($path)) { continue; }
+            $record = json_decode(file_get_contents($path),true,flags:JSON_THROW_ON_ERROR);
+            if (array_slice($record['owner'] ?? [],0,5) === [...array_slice($owner,0,4),$family['primary_url_id']]) {
+                $matches[] = [$path,$primary,$site->id,$uri];
+            }
+        }
+        if (!$matches) { throw new WaitingForOriginal($family); }
+        if (count($matches) !== 1) { throw new RuntimeException('Multiple retained entries match the original URL.'); }
+        [[$path,$url,$siteId,$uri]] = $matches;
+        $lock = fopen($path.'.lock','c');
+        if (!$lock || !flock($lock,LOCK_EX | LOCK_NB)) { throw new RuntimeException('The original entry is being updated.'); }
+        try {
+            $record = json_decode(file_get_contents($path),true,flags:JSON_THROW_ON_ERROR);
+            if (empty($record['committed'])) { throw new WaitingForOriginal($family); }
+            $entry = Entry::find()->uid($record['uid'])->siteId($siteId)->drafts(null)->status(null)->one();
+            if (!$entry || $entry->uri !== $uri || $entry->sectionId != $example->sectionId || $entry->typeId != $example->typeId
+                || !$entry->canView($actor) || !$actor->can('editSite:'.$entry->getSite()->uid)
+                || (!$entry->getIsUnpublishedDraft() && (!$entry->getIsCanonical() || $entry->getStatus() !== Entry::STATUS_LIVE))
+                || isset($record['original_uid']) || (isset($record['language']) && $record['language'] !== strtolower($family['primary_language']))) {
+                throw new RuntimeException('The retained original entry no longer matches its URL family.');
+            }
+            self::pinOriginal($path,$record,$family['url_group_id'],$record['owner'],$url,strtolower($family['primary_language']));
+        } finally { fclose($lock); }
+    }
+
+    private static function bindFamily(string $path,array &$record,array $delivery,?string $group,array $owner,string $url,string $language,Entry $example,User $actor): void
+    {
+        $family = $delivery['url_family'] ?? null;
+        if ($group !== null || $family === null) {
+            if (isset($record['original_uid'])) { throw new RuntimeException('The localized entry requires its original URL family.'); }
+            $record['language'] = $language;
+            self::pinOriginal($path,$record,$group,$owner,$url,$language);
+            return;
+        }
+        $index = dirname($path).'/family-'.hash('sha256',json_encode([$owner[0],$owner[1],$family['url_group_id']],JSON_THROW_ON_ERROR));
+        if (!is_file($index)) { self::recoverOriginal(dirname($path),$family,$owner,$example,$actor); }
+        $pin = json_decode(file_get_contents($index),true,flags:JSON_THROW_ON_ERROR);
+        if (array_slice($pin['owner'],0,4) !== array_slice($owner,0,4) || $pin['owner'][4] !== $family['primary_url_id']
+            || $pin['language'] !== strtolower($family['primary_language']) || !self::matchesPrimaryUrl($family['primary_url'],$pin['url'])) {
+            throw new RuntimeException('The original Craft entry differs from the delivery family identity.');
+        }
+        $saved = json_decode(file_get_contents(dirname($path).'/'.$pin['destination']),true,flags:JSON_THROW_ON_ERROR);
+        if (empty($saved['committed'])) { throw new WaitingForOriginal($family); }
+        $original = Entry::find()->uid($pin['uid'])->site('*')->drafts(null)->status(null)->one();
+        if (!$original || $original->siteId == $example->siteId || $original->sectionId != $example->sectionId || $original->typeId != $example->typeId
+            || $saved['owner'] !== $pin['owner'] || $saved['uid'] !== $original->uid || $saved['url_group_id'] !== $family['url_group_id']
+            || (!$original->getIsUnpublishedDraft() && (!$original->getIsCanonical() || $original->getStatus() !== Entry::STATUS_LIVE))
+            || rtrim($original->getSite()->getBaseUrl(),'/').'/'.$original->uri !== $pin['url']
+            || !self::siteOwnsUrl($original->siteId,$pin['url'],Craft::$app->getSites()->getAllSites(false))
+            || !$original->canView($actor) || !$actor->can('editSite:'.$original->getSite()->uid)) {
+            throw new RuntimeException('The original entry, its site or its posting permissions changed.');
+        }
+        if (isset($record['url_group_id']) && ($record['url_group_id'] !== $family['url_group_id'] || ($record['original_uid'] ?? null) !== $original->uid)) {
+            throw new RuntimeException('This entry already belongs to another URL family.');
+        }
+        if (!isset($record['original_uid']) && !empty($record['committed'])) {
+            throw new RuntimeException('An independent entry already owns this destination.');
+        }
+        $slot = $index.'-site-'.$example->siteId;
+        $binding = ['uid'=>$record['uid'],'destination'=>basename($path),'owner'=>$owner,'original_uid'=>$original->uid];
+        $lock = fopen($slot.'.lock','c');
+        if (!$lock || !flock($lock,LOCK_EX)) { throw new RuntimeException('Cannot lock the localized entry.'); }
+        try {
+            if (is_file($slot) && json_decode(file_get_contents($slot),true,flags:JSON_THROW_ON_ERROR) !== $binding) {
+                throw new RuntimeException('A different entry owns this site in the URL family.');
+            }
+            $record['original_uid'] = $original->uid;
+            $record['url_group_id'] = $family['url_group_id'];
+            self::store($path,$record);
+            if (!is_file($slot)) { self::store($slot,$binding); }
         } finally { fclose($lock); }
     }
 
@@ -358,7 +452,7 @@ final class DraftWriter
                         $verifiedRich[$parent] = $plan['values'][$parent] = $next;
                     }
                     $plan['rich_verification'] = $verifiedRich;
-                    self::pinOriginal($path,$record,$group,$owner,$url,$language);
+                    self::bindFamily($path,$record,$delivery,$group,$owner,$url,$language,$example,$actor);
                     $existing = self::update($path,$record,$identity,$existing,$plan,$live,$publish);
                     foreach ($rich as $parent=>$changes) {
                         if (isset($verifiedRich[$parent])) {
@@ -381,7 +475,7 @@ final class DraftWriter
                     $correctState = $publish ? $existing->getIsCanonical() && $existing->getStatus() === Entry::STATUS_LIVE : $existing->getIsUnpublishedDraft();
                     if (!$correctState || $existing->uri !== $uri || $existing->typeId != $typeId
                         || $existing->sectionId != $sectionId || !$existing->canSave($actor)) { throw new RuntimeException('The retained draft requires review.'); }
-                    self::pinOriginal($path,$record,$group,$owner,$url,$language);
+                    self::bindFamily($path,$record,$delivery,$group,$owner,$url,$language,$example,$actor);
                     $verifiedRich = $record['verified_rich'] ?? [];
                     if (empty($record['committed'])) { self::store($path,$record + ['committed'=>true]); }
                     return (string)$existing->id;
@@ -404,7 +498,7 @@ final class DraftWriter
                 $record['rich_text'][$parent] = RichText::checkpoint($parent,$verifiedRich[$parent],$changes,$original[$parent]);
             }
             $record['verified_rich'] = $verifiedRich;
-            self::pinOriginal($path,$record,$group,$owner,$url,$language);
+            self::bindFamily($path,$record,$delivery,$group,$owner,$url,$language,$example,$actor);
             self::store($path,$record);
             $matrixFields = array_filter($plan['example']['fields'] ?? [],static fn ($field)=>$field['type'] === \craft\fields\Matrix::class);
             $draft = Craft::$app->getDb()->transaction(function () use ($elements,$example,$attributes,$record,$uri,$actor,$captured,$publish,$url,$matrixFields,$plan,$labels) {

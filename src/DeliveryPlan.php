@@ -63,7 +63,18 @@ final class DeliveryPlan
             $missing = array_key_first(array_diff_key($fields,$seen));
             throw new RuntimeException(sprintf('The delivery configuration is missing field "%s" from template revision %d.',$fields[$missing]['label'],$config['revision']));
         }
-        return ['origin'=>$origin,'scope'=>$authority['scope'],'values'=>$values,'omit_on_create'=>$authority['omissions']]
+        $scope = $authority['scope'];
+        if (isset($delivery['url_family']) && DraftWriter::primaryFamily($delivery) === null && isset($authority['example'])) {
+            $sites = \Craft::$app->getSites()->getAllSites(false);
+            $section = \Craft::$app->getEntries()->getSectionById($scope[1]);
+            foreach ($section?->getSiteSettings() ?? [] as $settings) {
+                if (DraftWriter::siteOwnsUrl($settings->siteId,$delivery['url'],$sites)) {
+                    $scope[0] = $settings->siteId;
+                    break;
+                }
+            }
+        }
+        return ['origin'=>$origin,'scope'=>$scope,'values'=>$values,'omit_on_create'=>$authority['omissions']]
             + ($urlFields ? ['url_fields'=>$urlFields] : []) + ($emailFields ? ['email_fields'=>$emailFields] : [])
             + array_intersect_key($authority,['example'=>true,'instances'=>true]);
     }

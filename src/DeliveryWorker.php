@@ -61,6 +61,10 @@ final class DeliveryWorker
             $rows[] = ['id'=>$id,'failures'=>$job['failures'],'due'=>$job['due'],'error'=>$job['error'] ?? 'Delivery processing failed.',
                 'blocked'=>isset($queue['blocked'][$id]),'block_reason'=>$job['block_reason'] ?? null,'retry_allowed'=>self::canRetry($job)];
         }
+        foreach ($queue['waiting'] ?? [] as $id=>$job) {
+            $rows[] = ['id'=>$id,'failures'=>$job['failures'],'due'=>0,'error'=>'Waiting for the original Craft entry.',
+                'blocked'=>false,'block_reason'=>'waiting_for_original','retry_allowed'=>false];
+        }
         return $rows;
     }
 
@@ -143,14 +147,14 @@ final class DeliveryWorker
             if (isset($page)) {
                 foreach ($page['items'] as $item) {
                     $id = strtolower($item['id']);
-                    $previous = $state['pending'][$id]['item'] ?? $state['blocked'][$id]['item'] ?? null;
+                    $previous = $state['pending'][$id]['item'] ?? $state['blocked'][$id]['item'] ?? $state['waiting'][$id]['item'] ?? null;
                     if ($previous && ($previous['content_item_version_id'] !== $item['content_item_version_id']
                         || $previous['source_sha256'] !== $item['source_sha256'])) {
                         throw new RuntimeException('A queued delivery changed discovery identity.');
                     }
                     // Reissued work may start a new attempt, but discovery cannot cancel an outstanding Retry-After.
                     $queued = $state['pending'][$id] ?? [];
-                    if (isset($state['blocked'][$id]) || ($queued['service_due'] ?? $queued['due'] ?? 0) > $now) { continue; }
+                    if (isset($state['blocked'][$id]) || isset($state['waiting'][$id]) || ($queued['service_due'] ?? $queued['due'] ?? 0) > $now) { continue; }
                     $state['pending'][$id] = ['item'=>$item,'failures'=>$queued['failures'] ?? 0,'due'=>0];
                 }
                 $state['cursor'] = $page['next_cursor'];
@@ -161,6 +165,7 @@ final class DeliveryWorker
                 unset($state['discovery_retry']);
                 self::save($path,$state);
             }
+            $released = false;
             $processed = 0;
             $completed = [];
             foreach (array_keys($state['pending']) as $id) {
@@ -168,7 +173,24 @@ final class DeliveryWorker
                 if ($job['due'] > $now) { continue; }
                 if (++$processed > 10) { break; }
                 try {
-                    $completed[] = $deliver($job['item']);
+                    $result = $deliver($job['item']);
+                    $completed[] = $result;
+                    if (isset($result['original_family']) || isset($result['original_slot'])) {
+                        foreach ($state['waiting'] ?? [] as $waitingId=>$waiting) {
+                            if ($waiting['family'] !== ($result['original_family'] ?? null)) {
+                                if (!isset($result['original_slot']) || !str_ends_with($waiting['family'],$result['original_slot'])) { continue; }
+                                if (isset($waiting['primary_url']) && !DraftWriter::matchesPrimaryUrl($waiting['primary_url'],$result['original_url'])) { continue; }
+                            }
+                            unset($state['waiting'][$waitingId],$waiting['family'],$waiting['primary_url']);
+                            $state['pending'][$waitingId] = $waiting;
+                            $released = true;
+                        }
+                    }
+                    unset($state['pending'][$id]);
+                } catch (WaitingForOriginal $e) {
+                    $job['family'] = WaitingForOriginal::key($e->family);
+                    $job['primary_url'] = $e->family['primary_url'];
+                    $state['waiting'][$id] = $job;
                     unset($state['pending'][$id]);
                 } catch (Throwable $e) {
                     $job['failures']++;
@@ -206,7 +228,7 @@ final class DeliveryWorker
             }
             // A failed item has its own retry deadline. Keep scanning later discovery pages
             // and processing already-due items without waiting for that deadline.
-            $moreWork = !empty($page['items']) || $processed > 10;
+            $moreWork = $released || !empty($page['items']) || $processed > 10;
             $deadlines = array_column($state['pending'],'due');
             if (isset($state['discovery_retry']['due'])) { $deadlines[] = $state['discovery_retry']['due']; }
             return ['items'=>$completed,'next_cursor'=>$state['cursor'],'pending'=>count($state['pending']),'errors'=>$errors,

@@ -4,6 +4,8 @@ use InSpace\NovaCraft\ReadyWake;
 use InSpace\NovaCraft\DeliveryWorker;
 use InSpace\NovaCraft\ServiceReadError;
 require __DIR__.'/../src/ServiceReadError.php';
+require __DIR__.'/../src/WaitingForOriginal.php';
+require __DIR__.'/../src/DraftWriter.php';
 require __DIR__.'/../src/DeliveryWorker.php';
 require __DIR__.'/../src/DeliveryPage.php';
 
@@ -85,6 +87,35 @@ try {
     echo "One signed wake processed the next discovery page while an earlier item waited for retry.\n";
     $completed = Connection::handle($directory,$key,[])['discovery_completed_at'];
     checkReady(is_int($completed));
+    foreach ([false,true] as $legacy) {
+        $familySite = $legacy ? '00000000-0000-4000-8000-000000000020' : '00000000-0000-4000-8000-000000000021';
+        $family = ['url_group_id'=>'10','primary_url_id'=>'20','primary_language'=>'nl','primary_url'=>'/nl/oorsprong'];
+        $other = ['id'=>'00000000-0000-4000-8000-000000000043']+$second;
+        $memberAttempts = 0;
+        $processFamily = function ($delivery) use ($item,$other,$family,$legacy,&$memberAttempts) {
+            if ($delivery['id'] === $other['id']) { return $legacy ? ['original_slot'=>':20:nl','original_url'=>'https://example.test/nl/other'] : ['original_family'=>'30:20:nl']; }
+            if ($delivery['id'] !== $item['id']) { return $legacy ? ['original_slot'=>':20:nl','original_url'=>'https://example.test/nl/oorsprong'] : ['original_family'=>'10:20:nl']; }
+            if (++$memberAttempts === 1) { throw new \InSpace\NovaCraft\WaitingForOriginal($family); }
+            return ['localized'=>true];
+        };
+        $pages = [[$item],[],[$other],[],[$item,$second],[]];
+        $checkFamily = function () use (&$pages,$directory,$origin,$familySite,$processFamily) {
+            $discover = function ($cursor) use (&$pages) {
+                $items = array_shift($pages);
+                return json_encode(['items'=>$items,'next_cursor'=>$items ? (string)((int)$cursor+1) : $cursor]);
+            };
+            return DeliveryWorker::run($directory,$origin,$familySite,$discover,$processFamily);
+        };
+        $checkFamily();
+        $idle = $checkFamily();
+        $jobs = DeliveryWorker::failedDeliveries($directory,$origin,$familySite);
+        checkReady(!$idle['pending'] && !$idle['retry_at'] && $jobs[0]['block_reason'] === 'waiting_for_original' && $jobs[0]['failures'] === 0);
+        $checkFamily();
+        checkReady(!$checkFamily()['pending'] && $memberAttempts === 1);
+        checkReady($checkFamily()['more_work'] && $memberAttempts === 1);
+        checkReady($checkFamily()['items'] === [['localized'=>true]] && $memberAttempts === 2);
+    }
+
     $attempts = 0;
     $limited = function ($cursor) use (&$attempts) {
         if (++$attempts === 1) { throw new ServiceReadError(429,'120'); }
