@@ -3,7 +3,8 @@
 {% block content %}
 <main>
   <h1>Artikelen over inmeten</h1>
-  {% for article in craft.entries().section('inmeetadvies').siteId(currentSite.id).orderBy('postDate DESC').with(['meetbeeld']).all() %}
+  {% set sectionHandle = currentSite.handle == 'novaDutchPreview' ? 'novaActueelBlog' : 'inmeetadvies' %}
+  {% for article in craft.entries().section(sectionHandle).siteId(currentSite.id).orderBy('postDate DESC').with(['meetbeeld']).all() %}
     <article>
       {% set image = article.meetbeeld.one() %}
       {% if image %}<img src="{{ image.url }}" alt="{{ image.alt ?? image.title }}" width="240">{% endif %}

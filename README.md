@@ -60,6 +60,8 @@ Remove-Item Env:NOVA_LOCAL_PASSWORD
 
 Use `docker compose stop` and `docker compose start` for an existing installation. The installer provisions a fresh example site.
 
+To add a Dutch editorial example, run `docker compose exec -T -u application web php /extension/dev/dutch-editorial.php`. Choose the **Nederlands atelier** site and **Actueel · Blog** channel in NOVA. The section writes to this site only. [Sample article](http://localhost:18751/nl/actueel/blog/zonwering-inmeten) · [Dutch article listing](http://localhost:18751/nl/nova-demo/artikelen)
+
 ## Delivery compatibility
 
 Craft deliveries require a channel that saves the entry on the mapped site alone. When posting-service identifies an entry as the original of a URL family, Craft checks the primary URL, service URL ID and language, then retains the native entry UID across retries and updates. A language-only delivery such as `nl` can use a mapped `nl-NL` site when the destination URL identifies that site. A regional delivery such as `fr-BE` can use a site configured as `fr` when it is the only configured site for French. Once delivered, that entry retains its regional identity on later updates. Overlapping site URLs are resolved by the public host and base path, with port and scheme considered as they are in Craft. Equally matching sites require review.
