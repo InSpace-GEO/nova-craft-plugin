@@ -1,5 +1,9 @@
 {% extends "nova-demo/layout" %}
-{% block metadata %}<title>{{ entry.browserCopy ?: entry.seoTitle ?: entry.title }}</title><meta name="description" content="{{ entry.searchSnippet ?: entry.metaDescription }}">{% endblock %}
+{% block metadata %}
+{% if seomatic is not defined %}
+<title>{{ entry.browserCopy ?: entry.seoTitle ?: entry.title }}</title><meta name="description" content="{{ entry.searchSnippet ?: entry.metaDescription }}">
+{% endif %}
+{% endblock %}
 {% block content %}
 <main><h1>{{ entry.title }}</h1><p>{{ entry.serviceCopy }}</p>
 <section><h2>{{ entry.bodyHeading }}</h2><p>{{ entry.demoBody }}</p></section>

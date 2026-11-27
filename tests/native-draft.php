@@ -529,12 +529,16 @@ try {
         || $instance->upstairsHeading !== 'Eerste verdieping' || $measurement->upstairsHeading !== 'Bovenraam') {
         throw new RuntimeException('Publication changed the wrong instance of the shared field.');
     }
-    if (!str_contains($html,'<title>Inmeten &amp; bestellen</title>') || !str_contains($html,'<meta name="description" content="Controleer beide raamopeningen.">')) {
-        throw new RuntimeException('Published SEO title or description did not reach the page head.');
-    }
     $page = new DOMDocument();
     $page->loadHTML($html,LIBXML_NOERROR | LIBXML_NOWARNING);
-    $imageSrc = (new DOMXPath($page))->evaluate('string(//main/figure/img/@src)');
+    $xpath = new DOMXPath($page);
+    $titles = $xpath->query('/html/head/title');
+    $descriptions = $xpath->query('/html/head/meta[@name="description"]');
+    if ($titles->length !== 1 || !str_contains($titles->item(0)->textContent,$instancePlan['values']['browserCopy'])
+        || $descriptions->length !== 1 || $descriptions->item(0)->getAttribute('content') !== $instancePlan['values']['searchSnippet']) {
+        throw new RuntimeException('Expected one mapped SEO title and one mapped description in the published article head.');
+    }
+    $imageSrc = $xpath->evaluate('string(//main/figure/img/@src)');
     if ((int)$instance->meetbeeld->one()?->id !== (int)$image->id || parse_url($imageSrc,PHP_URL_PATH) !== parse_url($imageUrl,PHP_URL_PATH)) {
         throw new RuntimeException('Published page did not render the mapped asset.');
     }

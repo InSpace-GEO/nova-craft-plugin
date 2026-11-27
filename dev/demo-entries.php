@@ -308,5 +308,13 @@ if (!Entry::find()->sectionId($measurement->sectionId)->siteId($site->id)->slug(
         throw new RuntimeException(json_encode($draft->getErrors()));
     }
 }
+if (Craft::$app->getPlugins()->isPluginEnabled('seomatic')) {
+    $article = Entry::find()->section('inmeetadvies')->siteId($site->id)->slug('twee-ramen')->one();
+    $bundles = \nystudio107\seomatic\Seomatic::$plugin->metaBundles;
+    $bundle = $bundles->getContentMetaBundleForElement($article);
+    $bundle->metaGlobalVars->seoTitle = '{{ entry.browserCopy ?: entry.seoTitle ?: entry.title }}';
+    $bundle->metaGlobalVars->seoDescription = '{{ entry.searchSnippet ?: entry.metaDescription }}';
+    $bundles->updateMetaBundle($bundle,$site->id);
+}
 // The standalone fixture script bypasses the end-of-request config flush.
 Craft::$app->getProjectConfig()->flush();
