@@ -730,8 +730,18 @@ function setupRules(form) {
   };
 }
 
-function preparePreviewContent(doc) {
+function previewRegion(doc) {
+  if (!doc) return null;
   const main = doc.querySelector('main, [role="main"]');
+  if (main) return main;
+  const articles = [...doc.querySelectorAll('article')].filter(article =>
+    !article.parentElement?.closest('article,nav,aside,footer,[role="navigation"],[role="dialog"],[hidden],[aria-hidden="true"]')
+    && article.getClientRects().length);
+  return articles.length === 1 ? articles[0] : null;
+}
+
+function preparePreviewContent(doc) {
+  const main = previewRegion(doc);
   if (!main) return;
   const excluded = 'nav,footer,[role="navigation"],[role="dialog"],[hidden],[aria-hidden="true"]';
   function imageUrl(raw) {
@@ -1181,7 +1191,7 @@ function setup(form) {
     restore();
     restore = () => {};
     if (!preview.isReady()) return;
-    const region = frame.contentDocument?.querySelector('main, [role="main"]');
+    const region = previewRegion(frame.contentDocument);
     const inventory = targets(region);
     const matches = inventory.get(field.value);
     const marked = new Map();
