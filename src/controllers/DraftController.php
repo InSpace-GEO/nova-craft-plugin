@@ -113,8 +113,20 @@ final class DraftController extends Controller
         $available = $entry->getType()->hasTitleField ? ['title'=>false] : [];
         $valueTypes = [];
         $imageDestinations = [];
+        $hyperLabels = [];
         $labels = ['title'=>'Entry title'];
         foreach ($entry->getFieldLayout()->getCustomFields() as $field) {
+            if ($field instanceof \verbb\hyper\fields\HyperField) {
+                if (\InSpace\NovaCraft\HyperLink::available($entry,$field)) {
+                    $handleKey = $field->handle;
+                    $available[$handleKey] = !$field->layoutElement->required && !$field->minLinks;
+                    $available['label:'.$handleKey] = true;
+                    $hyperLabels[$handleKey] = $labels[$handleKey] = $field->name;
+                    $hyperLabels['label:'.$handleKey] = $labels['label:'.$handleKey] = $field->name.' · Link text';
+                    $valueTypes[$handleKey] = 'url';
+                }
+                continue;
+            }
             if ($field instanceof \craft\fields\Link && $field->showLabelField) {
                 $available['label:'.$field->handle] = true;
                 $labels['label:'.$field->handle] = $field->name.' · Link text';
@@ -232,7 +244,10 @@ final class DraftController extends Controller
                         continue;
                     }
                     $link = $entry->getFieldValue(substr($handle,6));
-                    if ($link && $link->getUrl()) { $samples[$handle] = ['url'=>$link->getUrl(),'text'=>$link->getLabel() ?: $link->getUrl()]; }
+                    if ($link && $link->getUrl()) {
+                        $label = $link instanceof \verbb\hyper\models\LinkCollection ? $link->getText() : $link->getLabel();
+                        $samples[$handle] = ['url'=>$link->getUrl(),'text'=>$label ?: $link->getUrl()];
+                    }
                     continue;
                 }
                 $value = isset($matrix[$handle]) ? $matrix[$handle]['sample'] : ($handle === 'title' ? $entry->title : $entry->getFieldValue($handle));
@@ -250,14 +265,14 @@ final class DraftController extends Controller
                     if ($text !== '') { $samples[$handle] = ['formattedText'=>html_entity_decode($text,ENT_QUOTES|ENT_HTML5,'UTF-8')]; }
                     continue;
                 }
-                if ($value instanceof \craft\fields\data\LinkData) { $value = $value->getUrl(); }
+                if ($value instanceof \craft\fields\data\LinkData || $value instanceof \verbb\hyper\models\LinkCollection) { $value = $value->getUrl(); }
                 if (is_string($value) && $value !== '') { $samples[$handle] = $value; }
             }
             $sections = NativeField::sectionSeoSources($entry);
             $overrides = NativeField::customSeoSources($entry);
             return $this->asJson($layout + ['previewValues'=>$samples,'customSeoSources'=>$overrides,'sectionSeoSources'=>$sections,
                 'initialSeoMappings'=>NativeField::initialSeoMappings($layout['seoSources'],$sections,$overrides),'imageDestinations'=>$imageDestinations,
-                'matrixLabels'=>$matrixLabels+$richLabels,'matrixTypes'=>$matrixTypes,'sectionPrefix'=>$route['path_prefix'] ?? null]);
+                'matrixLabels'=>$matrixLabels+$richLabels+$hyperLabels,'matrixTypes'=>$matrixTypes+array_intersect_key($valueTypes,$hyperLabels),'sectionPrefix'=>$route['path_prefix'] ?? null]);
         } catch (\InvalidArgumentException|\RuntimeException $error) {
             Craft::$app->getResponse()->setStatusCode(422);
             return $this->asJson(['error'=>$error->getMessage()]);

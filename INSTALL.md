@@ -13,10 +13,10 @@ For future 1.x updates, run `composer update inspace/nova-craft-plugin` in the b
 
 ## Install the release ZIP
 
-Download `nova-craft-plugin-1.0.0.zip` and its adjacent `.sha256` file from the release. From the download directory, verify the file with `sha256sum -c nova-craft-plugin-1.0.0.zip.sha256`. Extract the archive into `packages/nova-craft-plugin` in your Craft project, with `composer.json` directly inside that directory. From the project root run:
+Download `nova-craft-plugin-1.0.1.zip` and its adjacent `.sha256` file from the release. From the download directory, verify the file with `sha256sum -c nova-craft-plugin-1.0.1.zip.sha256`. Extract the archive into `packages/nova-craft-plugin` in your Craft project, with `composer.json` directly inside that directory. From the project root run:
 
 ```sh
-composer config --json repositories.nova '{"type":"path","url":"packages/nova-craft-plugin","options":{"symlink":false,"versions":{"inspace/nova-craft-plugin":"1.0.0"}}}'
+composer config --json repositories.nova '{"type":"path","url":"packages/nova-craft-plugin","options":{"symlink":false,"versions":{"inspace/nova-craft-plugin":"1.0.1"}}}'
 composer require "inspace/nova-craft-plugin:^1.0"
 php craft plugin/install nova
 ```

@@ -99,12 +99,23 @@ final class DraftWriter
         $fields = [];
         foreach ($entry->getFieldLayout()->getCustomFields() as $field) {
             if ($field::class !== \craft\ckeditor\Field::class) { continue; }
-            $html = $entry->getFieldValue($field->handle)?->getRawContent();
+            $html = self::captureHtml($entry,$field);
             if (preg_match('/<craft-entry\b/i', (string)$html)) { continue; }
             $fields[$field->handle] = ['uid'=>$field->uid, 'instance'=>$field->layoutElement->uid,
                 'type'=>$field::class, 'value'=>$html];
         }
         return $fields;
+    }
+
+    private static function captureHtml(Entry $entry,\craft\ckeditor\Field $field): ?string
+    {
+        $raw = $entry->getFieldValue($field->handle)?->getRawContent();
+        if (!$raw || stripos($raw,'<img') === false || stripos($raw,'<craft-entry') !== false) { return $raw; }
+        // CKEditor may recognize an existing local image as a Craft asset on the next save.
+        $serialized = $field->serializeValue($raw,$entry);
+        if (!is_string($serialized) || $serialized === $raw) { return $raw; }
+        $withoutNewRefs = preg_replace('~(\bsrc=")\{asset:[0-9]+:url\|\|([^{}"]+)\}(")~i','$1$2$3',$serialized);
+        return $withoutNewRefs === $raw ? $serialized : $raw;
     }
 
     private static function captureFields(Entry $entry,?array &$sources = null): ?array
@@ -129,7 +140,7 @@ final class DraftWriter
                 }
                 $value = $blocks;
             } elseif ($field::class === \craft\ckeditor\Field::class) {
-                $value = $entry->getFieldValue($field->handle)?->getRawContent();
+                $value = self::captureHtml($entry,$field);
                 // Embedded entries need Craft's native ownership and duplication handling.
                 if ($value && preg_match('/<craft-entry\b/i',$value)) { return null; }
             } elseif ($field::class === \nystudio107\seomatic\fields\SeoSettings::class) {
@@ -469,6 +480,14 @@ final class DraftWriter
                 continue;
             }
             $type = NativeField::valueType($field);
+            if ($field instanceof \verbb\hyper\fields\HyperField) {
+                if (!HyperLink::available($example,$field) || ($value === null && ($field->layoutElement->required || $field->minLinks))
+                    || ($value !== null && !in_array($handle,$plan['url_fields'] ?? [],true))) {
+                    throw new RuntimeException('The mapped Hyper field changed or cannot be omitted.');
+                }
+                $attributes['fieldValues'][$handle] = $value === null ? [] : HyperLink::change($example,$field,'linkValue',$value);
+                continue;
+            }
             if ($type === 'rich_text' && isset($articleHashes[$handle])) {
                 $attributes['fieldValues'][$handle] = $plan['example']['fields'][$handle]['value'] = $value;
                 continue;
@@ -593,7 +612,8 @@ final class DraftWriter
                 $field = $example->getFieldLayout()->getFieldByHandle($handle);
                 if (!$field instanceof \craft\ckeditor\Field || $field->uid !== $saved['uid']
                     || $field->layoutElement->uid !== $saved['instance']
-                    || $example->getFieldValue($handle)?->getRawContent() !== $saved['value']) {
+                    || ($example->getFieldValue($handle)?->getRawContent() !== $saved['value']
+                        && self::captureHtml($example,$field) !== $saved['value'])) {
                     throw new RuntimeException('The formatted example changed. Review its fields and sync again.');
                 }
             }
@@ -712,7 +732,10 @@ final class DraftWriter
                     $entry->setFieldValue($handle,$plan['asset_ids'][$handle]);
                     continue;
                 }
-                if ($entry->getFieldLayout()->getFieldByHandle($handle) instanceof \craft\fields\Link) {
+                $field = $entry->getFieldLayout()->getFieldByHandle($handle);
+                if ($field instanceof \verbb\hyper\fields\HyperField) {
+                    $value = HyperLink::change($entry,$field,'linkValue',$value);
+                } elseif ($field instanceof \craft\fields\Link) {
                     $type = in_array($handle,$plan['email_fields'] ?? [],true) ? 'email' : 'url';
                     $value = self::linkAttributes($entry,$handle,$type,$value);
                 }
@@ -767,6 +790,9 @@ final class DraftWriter
     private static function withLabel(Entry $entry,string $parent,?string $value,array $pending = []): ?array
     {
         $field = $entry->getFieldLayout()->getFieldByHandle($parent);
+        if ($field instanceof \verbb\hyper\fields\HyperField) {
+            return HyperLink::change($entry,$field,'linkText',$value,$pending);
+        }
         if (!$field instanceof \craft\fields\Link || !$field->showLabelField) { throw new RuntimeException('The Craft link no longer supports custom text.'); }
         $settings = array_key_exists($parent,$pending) ? $pending[$parent] : $entry->getFieldValue($parent)?->serialize();
         return NativeField::labelAttributes($field,$settings,$value,$entry);
@@ -796,7 +822,8 @@ final class DraftWriter
                 $assets = $native instanceof \craft\elements\db\AssetQuery ? (clone $native)->all() : [];
                 $native = count($assets) === 1 && $assets[0]->getVolume()->uid === $plan['asset_volumes'][$handle] ? NativeField::imageUrl($assets[0],$entry->siteId) : null;
             } elseif (in_array($handle,$plan['url_fields'] ?? [],true)) {
-                $native = $native instanceof \craft\fields\data\LinkData && $native->getType() === 'url' ? $native->getValue() : null;
+                $native = $native instanceof \verbb\hyper\models\LinkCollection ? $native->first()?->linkValue
+                    : ($native instanceof \craft\fields\data\LinkData && $native->getType() === 'url' ? $native->getValue() : null);
             } elseif ($native instanceof \craft\fields\data\LinkData && in_array($handle,$plan['email_fields'] ?? [],true)) {
                 $href = $native->getValue();
                 $native = $native->getType() === 'email' && strncasecmp($href,'mailto:',7) === 0
@@ -814,6 +841,7 @@ final class DraftWriter
     {
         if (str_starts_with($handle,'label:')) {
             $link = self::fieldValue($entry,substr($handle,6),$plan);
+            if ($link instanceof \verbb\hyper\models\LinkCollection) { return $link->first()?->linkText ?? ''; }
             return $link instanceof \craft\fields\data\LinkData ? ($link->getLabel(true) ?? '') : '';
         }
         if (str_starts_with($handle,'matrix:')) {

@@ -69,7 +69,7 @@
     {% set examples = mappingSite ? nova.exampleQuery(mappingSite.id).sectionId(section.id).typeId(entryType.id).limit(100).all() : [] %}
     <section class="nova-editor">
       <header class="nova-head"><h2>{{ section.name }} · {{ entryType.name }}</h2></header>
-      {% if (editable|length or relations|length or linkLabels|length or entryType.hasTitleField or fields|filter(f => className(f) == 'craft\\fields\\Matrix')|length) and examples|length %}
+      {% if (editable|length or relations|length or linkLabels|length or entryType.hasTitleField or fields|filter(f => className(f) in ['craft\\fields\\Matrix','verbb\\hyper\\fields\\HyperField'])|length) and examples|length %}
       <form method="post" data-nova-preview class="nova-workspace" data-rule-url="{{ cpUrl('nova') }}" data-rule-action="nova/draft/rule"
             data-csrf-name="{{ craft.app.request.csrfParam }}" data-csrf-error="{{ 'Unable to verify your data submission.'|t('yii') }}">
         {{ csrfInput() }}
