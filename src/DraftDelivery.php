@@ -48,7 +48,7 @@ final class DraftDelivery
                 $id = DraftWriter::create($directory.'/drafts',$snapshot,$plan,$actor,$allowPublish,$allowPublish && ($connection['allow_live_updates'] ?? false),$updated,$verifiedRich);
                 $draft = Entry::find()->id($id)->siteId($plan['scope'][0])->drafts(null)->status(null)->one();
                 $url = $draft ? rtrim($draft->getSite()->getBaseUrl(),'/').'/'.$draft->uri : null;
-                $live = $draft && $draft->getIsCanonical() && $draft->getStatus() === Entry::STATUS_LIVE;
+                $live = $draft && !$draft->getIsDraft() && $draft->getIsCanonical() && $draft->getStatus() === Entry::STATUS_LIVE;
                 if ($updated && $draft) {
                     $state = $live ? 'publish' : 'draft';
                     $intent = PublicationPolicy::resolve($snapshot,$state,$state);

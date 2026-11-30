@@ -115,7 +115,7 @@ final class DraftController extends Controller
         $imageDestinations = [];
         $hyperLabels = [];
         $labels = ['title'=>'Entry title'];
-        foreach ($entry->getFieldLayout()->getCustomFields() as $field) {
+        foreach (\InSpace\NovaCraft\Plugin::layoutFields($entry->getFieldLayout()) as $field) {
             if ($field instanceof \verbb\hyper\fields\HyperField) {
                 if (\InSpace\NovaCraft\HyperLink::available($entry,$field)) {
                     $handleKey = $field->handle;
@@ -151,12 +151,12 @@ final class DraftController extends Controller
         try {
             $input = Craft::$app->getRequest()->getBodyParams();
             $sync = ($input['operation'] ?? '') === 'sync';
-            $needsDesign = $sync || array_filter($entry->getFieldLayout()->getCustomFields(),
+            $needsDesign = $sync || array_filter(\InSpace\NovaCraft\Plugin::layoutFields($entry->getFieldLayout()),
                 static fn($field) => $field instanceof \craft\fields\Matrix || $field instanceof \craft\ckeditor\Field);
             $capture = $needsDesign ? \InSpace\NovaCraft\DraftWriter::captureExample($entry) : null;
             $richFields = $capture['fields'] ?? ($needsDesign ? \InSpace\NovaCraft\DraftWriter::captureRichFields($entry) : []);
             $matrix = [];
-            foreach ($entry->getFieldLayout()->getCustomFields() as $field) {
+            foreach (\InSpace\NovaCraft\Plugin::layoutFields($entry->getFieldLayout()) as $field) {
                 if (!$field instanceof \craft\fields\Matrix) { continue; }
                 $matrix = \InSpace\NovaCraft\MatrixTargets::fields($capture ?? [],layout:$entry->getFieldLayout());
                 break;
@@ -167,7 +167,7 @@ final class DraftController extends Controller
                 $valueTypes[$target] = $matrixTypes[$target] = $info['type'] ?? 'text';
             }
             $rich = $richLabels = $richLinkLabels = [];
-            foreach ($entry->getFieldLayout()->getCustomFields() as $field) {
+            foreach (\InSpace\NovaCraft\Plugin::layoutFields($entry->getFieldLayout()) as $field) {
                 if (!$field instanceof \craft\ckeditor\Field) { continue; }
                 $html = $richFields[$field->handle]['value'] ?? '';
                 if (!isset($richFields[$field->handle])) { $valueTypes[$field->handle] = 'formatted_example'; }

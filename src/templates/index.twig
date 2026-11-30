@@ -60,9 +60,9 @@
     <label class="nova-type">NOVA content type<select data-type><option value="service">Service</option><option value="informative">Informative</option><option value="category">Category</option></select></label>
     <div class="nova-choices"></div>
   </section>
-{% for section in craft.app.entries.allSections %}
+{% for section in nova.sections().allSections %}
   {% for entryType in section.entryTypes %}
-    {% set fields = entryType.fieldLayout.customFields %}
+    {% set fields = nova.layoutFields(entryType.fieldLayout) %}
     {% set linkLabels = fields|filter(f => className(f) == 'craft\\fields\\Link' and f.showLabelField) %}
     {% set relations = fields|filter(f => className(f) in ['craft\\fields\\Entries','craft\\fields\\Categories','craft\\fields\\Assets']) %}
     {% set editable = fields|filter(f => className(f) in ['craft\\fields\\PlainText','craft\\fields\\Email','craft\\ckeditor\\Field'] or (className(f) == 'craft\\fields\\Link' and ('url' in f.types or f.linkTypes|keys == ['email']))) %}

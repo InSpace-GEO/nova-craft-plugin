@@ -68,7 +68,7 @@ final class DeliveryPlan
         $scope = $authority['scope'];
         if (isset($delivery['url_family']) && DraftWriter::primaryFamily($delivery) === null && isset($authority['example'])) {
             $sites = \Craft::$app->getSites()->getAllSites(false);
-            $section = \Craft::$app->getEntries()->getSectionById($scope[1]);
+            $section = Plugin::sections()->getSectionById($scope[1]);
             foreach ($section?->getSiteSettings() ?? [] as $settings) {
                 if (DraftWriter::siteOwnsUrl($settings->siteId,$delivery['url'],$sites)) {
                     $scope[0] = $settings->siteId;

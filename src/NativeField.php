@@ -46,7 +46,7 @@ final class NativeField
     public static function customSeoSources(\craft\elements\Entry $entry): array
     {
         $sources = [];
-        foreach ($entry->getFieldLayout()->getCustomFields() as $field) {
+        foreach (Plugin::layoutFields($entry->getFieldLayout()) as $field) {
             if (!$field instanceof \nystudio107\seomatic\fields\SeoSettings) { continue; }
             $bundle = $entry->getFieldValue($field->handle);
             foreach (['seoTitle'=>'SEO title','seoDescription'=>'meta description'] as $property=>$label) {
