@@ -6,14 +6,34 @@ use craft\base\Plugin as CraftPlugin;
 
 final class Plugin extends CraftPlugin
 {
-    public bool $hasCpSection = true;
+    public function init(): void
+    {
+        $this->hasCpSection = true;
+        parent::init();
+    }
+
+    public static function sections()
+    {
+        return version_compare(\Craft::$app->getVersion(), '5.0', '<')
+            ? \Craft::$app->getSections()
+            : \Craft::$app->getEntries();
+    }
+
+    public static function layoutFields(\craft\models\FieldLayout $layout): array
+    {
+        return method_exists($layout, 'getCustomFields') ? $layout->getCustomFields() : $layout->getFields();
+    }
 
     public function exampleQuery(int $siteId): \craft\elements\db\EntryQuery
     {
         if (!in_array($siteId,\Craft::$app->getSites()->getEditableSiteIds(),true)) {
             throw new \yii\web\ForbiddenHttpException();
         }
-        return \craft\elements\Entry::find()->siteId($siteId)->editable()->savable()->status(null)
+        $query = \craft\elements\Entry::find()->siteId($siteId)->editable();
+        if (method_exists($query, 'savable')) {
+            $query->savable();
+        }
+        return $query->status(null)
             ->drafts(null)->provisionalDrafts(false)->savedDraftsOnly();
     }
 

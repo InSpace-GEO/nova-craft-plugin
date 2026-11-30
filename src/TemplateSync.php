@@ -15,7 +15,7 @@ final class TemplateSync
         if ($entry->getUrl() !== $base.'/'.$match[1].$entry->slug
             || !DraftWriter::siteOwnsUrl($entry->siteId,$entry->getUrl(),\Craft::$app->getSites()->getAllSites(false))) { return null; }
         if (!DraftWriter::writesToSingleSite($entry)) {
-            if ($section->propagationMethod !== \craft\enums\PropagationMethod::Custom) { return null; }
+            if ($section->propagationMethod !== 'custom' && (!enum_exists(\craft\enums\PropagationMethod::class) || $section->propagationMethod !== \craft\enums\PropagationMethod::Custom)) { return null; }
             // A captured design creates a fresh entry with its own native site assignments.
             $capture ??= DraftWriter::captureExample($entry);
             $target = new \craft\elements\Entry(['sectionId'=>$entry->sectionId,'typeId'=>$entry->typeId,'siteId'=>$entry->siteId]);

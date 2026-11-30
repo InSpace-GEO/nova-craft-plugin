@@ -1,6 +1,7 @@
 <?php
 namespace InSpace\NovaCraft;
 
+use craft\elements\Entry;
 use craft\fields\Link;
 use craft\fields\PlainText;
 
@@ -46,7 +47,7 @@ final class NativeField
     public static function customSeoSources(\craft\elements\Entry $entry): array
     {
         $sources = [];
-        foreach ($entry->getFieldLayout()->getCustomFields() as $field) {
+        foreach (Plugin::layoutFields($entry->getFieldLayout()) as $field) {
             if (!$field instanceof \nystudio107\seomatic\fields\SeoSettings) { continue; }
             $bundle = $entry->getFieldValue($field->handle);
             foreach (['seoTitle'=>'SEO title','seoDescription'=>'meta description'] as $property=>$label) {
@@ -59,6 +60,8 @@ final class NativeField
         return $sources;
     }
 
+    public const RICH_TEXT_TYPES = [\craft\ckeditor\Field::class, \craft\redactor\Field::class];
+
     public const RELATION_TYPES = [\craft\fields\Entries::class,\craft\fields\Categories::class,\craft\fields\Assets::class];
 
     public static function isRelation(?\craft\base\FieldInterface $field): bool
@@ -66,9 +69,21 @@ final class NativeField
         return $field && in_array($field::class,self::RELATION_TYPES,true);
     }
 
+    public static function canView(\craft\base\ElementInterface $element, \craft\elements\User $actor): bool
+    {
+        if (method_exists($element,'canView')) { return $element->canView($actor); }
+        if ($element instanceof Entry) { return DraftWriter::canSaveDraft($element,$actor); }
+        if ($element instanceof \craft\elements\Category) { return $actor->can('editCategories:'.$element->getGroup()->uid); }
+        if ($element instanceof \craft\elements\Asset) {
+            $uid = $element->getVolume()->uid;
+            return $actor->can("viewVolume:$uid") && ($actor->id == $element->uploaderId || $actor->can("viewPeerFilesInVolume:$uid"));
+        }
+        return false;
+    }
+
     public static function imageVolume(?\craft\base\FieldInterface $field): ?string
     {
-        if (!$field instanceof \craft\fields\Assets || $field->maxRelations !== 1 || $field->restrictLocation
+        if (!$field instanceof \craft\fields\Assets || $field->maxRelations !== 1 || !method_exists($field,'getSelectionCondition') || ($field->restrictLocation ?? false)
             || ($field->restrictFiles && $field->allowedKinds && !in_array('image',$field->allowedKinds,true))
             || !is_array($field->sources) || count($field->sources) !== 1) { return null; }
         $source = array_values($field->sources)[0];
@@ -115,14 +130,37 @@ final class NativeField
         throw new \RuntimeException('Choose an existing image URL from the selected Craft volume.');
     }
 
-    public static function optionalRelation(\craft\base\FieldInterface $field): bool
+    public static function layoutElement(Entry $entry, \craft\base\FieldInterface $field)
     {
-        return self::isRelation($field) && !$field->layoutElement->required && !$field->minRelations;
+        if (version_compare(\Craft::$app->getVersion(), '5.0', '>=')) {
+            return $field->layoutElement;
+        }
+        foreach ($entry->getFieldLayout()->getCustomFieldElements() as $element) {
+            if ($element->getFieldUid() === $field->uid) {
+                return $element;
+            }
+        }
+        throw new \RuntimeException('The mapped field is missing from the entry layout.');
+    }
+
+    public static function instanceId(Entry $entry, \craft\base\FieldInterface $field): string
+    {
+        $element = self::layoutElement($entry, $field);
+        // Craft 3 layouts use the field UID for a custom field that occurs once.
+        if (version_compare(\Craft::$app->getVersion(), '4.0', '<')) {
+            return $element->uid ?? $field->uid;
+        }
+        return $element->uid;
+    }
+
+    public static function optionalRelation(Entry $entry, \craft\base\FieldInterface $field): bool
+    {
+        return self::isRelation($field) && !self::layoutElement($entry,$field)->required && !$field->minRelations;
     }
 
     public static function valueType(?\craft\base\FieldInterface $field): ?string
     {
-        if ($field instanceof \craft\ckeditor\Field) { return 'rich_text'; }
+        if ($field && in_array($field::class,self::RICH_TEXT_TYPES,true)) { return 'rich_text'; }
         if ($field instanceof Link && isset($field->getLinkTypes()['url'])) { return 'url'; }
         if ($field instanceof Link && array_keys($field->getLinkTypes()) === ['email']) { return 'email'; }
         if ($field instanceof \craft\fields\Email) { return 'email'; }
@@ -132,7 +170,7 @@ final class NativeField
     public static function characterLimit(?\craft\base\FieldInterface $field): ?int
     {
         // Craft gives byte limits precedence. Posting-service limits are measured in characters.
-        if (!$field instanceof PlainText || $field->byteLimit !== null) { return null; }
+        if (!$field instanceof PlainText || ($field->byteLimit ?? null) !== null) { return null; }
         $limit = $field->charLimit;
         return $limit !== null && $limit > 0 && $limit <= 100000 ? $limit : null;
     }

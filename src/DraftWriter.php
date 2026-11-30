@@ -86,28 +86,39 @@ final class DraftWriter
         self::requireWritableDesign($entry);
     }
 
+    private static function authorAttributes(array $ids): array
+    {
+        if (method_exists(Entry::class, 'getAuthorIds')) {
+            return ['authorIds'=>$ids];
+        }
+        if (count($ids) > 1) {
+            throw new RuntimeException('This Craft version accepts a single author.');
+        }
+        return ['authorId'=>$ids[0] ?? null];
+    }
+
     public static function captureExample(Entry $entry): ?array
     {
         $sources = [];
         $fields = self::captureFields($entry,$sources);
-        return $fields === null ? null : ['title'=>$entry->title,'authors'=>$entry->getAuthorIds(),'fields'=>$fields]
+        return $fields === null ? null : ['title'=>$entry->title,'authors'=>(method_exists($entry,'getAuthorIds') ? $entry->getAuthorIds() : array_values(array_filter([$entry->authorId]))),'fields'=>$fields]
             + ($sources ? ['matrixSources'=>$sources] : []);
     }
 
     public static function captureRichFields(Entry $entry): array
     {
         $fields = [];
-        foreach ($entry->getFieldLayout()->getCustomFields() as $field) {
-            if ($field::class !== \craft\ckeditor\Field::class) { continue; }
+        foreach (Plugin::layoutFields($entry->getFieldLayout()) as $field) {
+            if (!in_array($field::class,NativeField::RICH_TEXT_TYPES,true)) { continue; }
             $html = self::captureHtml($entry,$field);
             if (preg_match('/<craft-entry\b/i', (string)$html)) { continue; }
-            $fields[$field->handle] = ['uid'=>$field->uid, 'instance'=>$field->layoutElement->uid,
+            $fields[$field->handle] = ['uid'=>$field->uid, 'instance'=>NativeField::instanceId($entry,$field),
                 'type'=>$field::class, 'value'=>$html];
         }
         return $fields;
     }
 
-    private static function captureHtml(Entry $entry,\craft\ckeditor\Field $field): ?string
+    private static function captureHtml(Entry $entry,\craft\base\FieldInterface $field): ?string
     {
         $raw = $entry->getFieldValue($field->handle)?->getRawContent();
         if (!$raw || stripos($raw,'<img') === false || stripos($raw,'<craft-entry') !== false) { return $raw; }
@@ -121,8 +132,9 @@ final class DraftWriter
     private static function captureFields(Entry $entry,?array &$sources = null): ?array
     {
         $fields = [];
-        foreach ($entry->getFieldLayout()->getCustomFields() as $field) {
+        foreach (Plugin::layoutFields($entry->getFieldLayout()) as $field) {
             if ($field::class === \craft\fields\Matrix::class) {
+                if (!method_exists(Entry::find(), 'owner')) { return null; }
                 $blocks = [];
                 foreach (Entry::find()->owner($entry)->fieldId($field->id)->siteId($entry->siteId)->status(null)->all() as $block) {
                     if ($block->primaryOwnerId != $entry->id || ($block->enabled && !$block->getEnabledForSite())
@@ -139,7 +151,7 @@ final class DraftWriter
                         'enabled'=>$block->enabled,'collapsed'=>$block->collapsed,'fields'=>$children];
                 }
                 $value = $blocks;
-            } elseif ($field::class === \craft\ckeditor\Field::class) {
+            } elseif (in_array($field::class,NativeField::RICH_TEXT_TYPES,true)) {
                 $value = self::captureHtml($entry,$field);
                 // Embedded entries need Craft's native ownership and duplication handling.
                 if ($value && preg_match('/<craft-entry\b/i',$value)) { return null; }
@@ -156,7 +168,7 @@ final class DraftWriter
                 $value = $entry->getFieldValue($field->handle);
                 if ($field instanceof \craft\fields\Link) { $value = $value?->serialize(); }
             }
-            $fields[$field->handle] = ['uid'=>$field->uid,'instance'=>$field->layoutElement->uid,'type'=>$field::class,
+            $fields[$field->handle] = ['uid'=>$field->uid,'instance'=>NativeField::instanceId($entry,$field),'type'=>$field::class,
                 'value'=>$value];
         }
         return $fields;
@@ -164,11 +176,11 @@ final class DraftWriter
 
     private static function restoreExample(array $capture, int $siteId, int $sectionId, int $typeId): Entry
     {
-        $section = Craft::$app->getEntries()->getSectionById($sectionId);
+        $section = Plugin::sections()->getSectionById($sectionId);
         if (!$section || !in_array($typeId,array_column($section->getEntryTypes(),'id'),true)) {
             throw new RuntimeException('The captured entry type is unavailable in this section.');
         }
-        $entry = new Entry(['siteId'=>$siteId,'sectionId'=>$sectionId,'typeId'=>$typeId,'title'=>$capture['title'],'authorIds'=>$capture['authors']]);
+        $entry = new Entry(['siteId'=>$siteId,'sectionId'=>$sectionId,'typeId'=>$typeId,'title'=>$capture['title'],...self::authorAttributes($capture['authors'])]);
         $entry->setFieldValues(self::restoreFields($entry,$capture['fields']));
         return $entry;
     }
@@ -179,7 +191,7 @@ final class DraftWriter
         foreach ($capture as $handle=>$saved) {
             $field = $entry->getFieldLayout()->getFieldByHandle($handle);
             if (!$field || $field->uid !== $saved['uid'] || $field::class !== $saved['type']
-                || (isset($saved['instance']) && $saved['instance'] !== $field->layoutElement->uid)) {
+                || (isset($saved['instance']) && $saved['instance'] !== NativeField::instanceId($entry,$field))) {
                 throw new RuntimeException('A captured field changed. Review the entry layout and sync again.');
             }
             $value = $saved['value'];
@@ -320,7 +332,7 @@ final class DraftWriter
             $entry = Entry::find()->uid($record['uid'])->siteId($siteId)->drafts(null)->status(null)->one();
             $native = strtolower(str_replace('_','-',$entry?->getSite()->language ?? ''));
             if (!$entry || $entry->uri !== $uri || $entry->sectionId != $example->sectionId || $entry->typeId != $example->typeId
-                || !$entry->canView($actor) || !$actor->can('editSite:'.$entry->getSite()->uid)
+                || !NativeField::canView($entry,$actor) || !$actor->can('editSite:'.$entry->getSite()->uid)
                 || (!$entry->getIsUnpublishedDraft() && (!$entry->getIsCanonical() || $entry->getStatus() !== Entry::STATUS_LIVE))
                 || isset($record['original_uid']) || (isset($record['language'])
                     ? $record['language'] !== strtolower($family['primary_language'])
@@ -356,7 +368,7 @@ final class DraftWriter
             || (!$original->getIsUnpublishedDraft() && (!$original->getIsCanonical() || $original->getStatus() !== Entry::STATUS_LIVE))
             || rtrim($original->getSite()->getBaseUrl(),'/').'/'.$original->uri !== $pin['url']
             || !self::siteOwnsUrl($original->siteId,$pin['url'],$sites) || !self::acceptsLanguage($pin['language'],$original->getSite(),$sites)
-            || !$original->canView($actor) || !$actor->can('editSite:'.$original->getSite()->uid)) {
+            || !NativeField::canView($original,$actor) || !$actor->can('editSite:'.$original->getSite()->uid)) {
             throw new RuntimeException('The original entry, its site or its posting permissions changed.');
         }
         if (isset($record['url_group_id']) && ($record['url_group_id'] !== $family['url_group_id'] || ($record['original_uid'] ?? null) !== $original->uid)) {
@@ -380,6 +392,58 @@ final class DraftWriter
         } finally { fclose($lock); }
     }
 
+    public static function canSaveDraft(Entry $entry, User $actor): bool
+    {
+        if (method_exists($entry, 'canSave')) {
+            return $entry->canSave($actor);
+        }
+        $user = Craft::$app->getUser();
+        $previous = $user->getIdentity();
+        try {
+            $user->setIdentity($actor);
+            return Entry::find()->id($entry->id)->siteId($entry->siteId)->status(null)->drafts(null)->editable()->exists();
+        } finally {
+            $user->setIdentity($previous);
+        }
+    }
+
+    private static function now(): \DateTime
+    {
+        return method_exists(\craft\helpers\DateTimeHelper::class, 'now')
+            ? \craft\helpers\DateTimeHelper::now()
+            : new \DateTime('now',new \DateTimeZone(Craft::$app->getTimeZone()));
+    }
+
+    private static function canPublish(Entry $entry, User $actor): bool
+    {
+        $elements = Craft::$app->getElements();
+        if (method_exists($elements, 'canSaveCanonical')) {
+            return $elements->canSave($entry,$actor) && $elements->canSaveCanonical($entry,$actor);
+        }
+        $section = $entry->getSection()->uid;
+        $own = (int)$entry->authorId === (int)$actor->id;
+        if (version_compare(Craft::$app->getVersion(),'4.0','<')) {
+            return $actor->can("publishEntries:$section") && ($own || $actor->can("publishPeerEntries:$section"));
+        }
+        return $actor->can("saveEntries:$section") && ($own || $actor->can("savePeerEntries:$section"));
+    }
+
+    private static function mayCopyExample(Entry $example, User $actor, int $exampleId): bool
+    {
+        if (method_exists($example, 'canDuplicateAsDraft')) {
+            return $example->canView($actor) && $example->canDuplicateAsDraft($actor);
+        }
+        $source = Entry::find()->id($exampleId)->siteId($example->siteId)->sectionId($example->sectionId)
+            ->typeId($example->typeId)->status(null)->drafts(null)->one();
+        if (!$source || !self::canSaveDraft($source, $actor)) {
+            return false;
+        }
+        if (method_exists($source, 'canDuplicate')) {
+            return $source->canView($actor) && $source->canDuplicate($actor);
+        }
+        return $actor->can('createEntries:'.$source->getSection()->uid);
+    }
+
     /** Resolve native ownership before creating or updating a delivery target. */
     public static function create(string $directory, array $delivery, array $plan, string $actorId, bool $allowPublish = false, bool $allowLiveUpdates = false, ?bool &$updated = null, ?array &$verifiedRich = null): string
     {
@@ -401,7 +465,7 @@ final class DraftWriter
         $articleHashes = [];
         $initialArticleHashes = [];
         foreach ($plan['article_fields'] ?? [] as $handle) {
-            if (($plan['example']['fields'][$handle]['type'] ?? '') !== \craft\ckeditor\Field::class || isset($rich[$handle])) {
+            if (!in_array($plan['example']['fields'][$handle]['type'] ?? '',NativeField::RICH_TEXT_TYPES,true) || isset($rich[$handle])) {
                 throw new RuntimeException('The complete article requires its own captured CKEditor field.');
             }
             if (array_key_exists($handle,$plan['values'])) {
@@ -414,7 +478,7 @@ final class DraftWriter
         $original = [];
         foreach ($rich as $parent=>$changes) {
             $saved = $plan['example']['fields'][$parent] ?? [];
-            if (($saved['type'] ?? null) !== \craft\ckeditor\Field::class || isset($plan['values'][$parent]) || in_array($parent,$plan['omit_on_create'],true)) {
+            if (!in_array($saved['type'] ?? null,NativeField::RICH_TEXT_TYPES,true) || isset($plan['values'][$parent]) || in_array($parent,$plan['omit_on_create'],true)) {
                 throw new RuntimeException('The formatted field needs its own captured design without a whole-field rule.');
             }
             $html = $saved['value'];
@@ -431,11 +495,12 @@ final class DraftWriter
             : Entry::find()->id($exampleId)->siteId($siteId)->sectionId($sectionId)->typeId($typeId)->one();
         $actor = User::find()->id($actorId)->status('active')->one();
         foreach ($plan['instances'] ?? [] as $handle=>$instance) {
-            if ($example?->getFieldLayout()->getFieldByHandle($handle)?->layoutElement?->uid !== $instance) {
+            $mappedField = $example?->getFieldLayout()->getFieldByHandle($handle);
+            if (!$mappedField || NativeField::instanceId($example,$mappedField) !== $instance) {
                 throw new RuntimeException('The mapped field instance changed. Review the layout and sync again.');
             }
         }
-        if (!$example || !$actor || !$example->canView($actor) || !$example->canDuplicateAsDraft($actor)
+        if (!$example || !$actor || !self::mayCopyExample($example,$actor,$exampleId)
             || !$actor->can('editSite:'.$example->getSite()->uid)) {
             throw new RuntimeException('The example or the authorized posting user is unavailable.');
         }
@@ -457,7 +522,7 @@ final class DraftWriter
             throw new RuntimeException('Invalid URL for the native site.');
         }
         $uri = substr($url,strlen($base));
-        $attributes = ['slug'=>$slug,'authorIds'=>[$actor->id],'expiryDate'=>null,'postDate'=>null];
+        $attributes = ['slug'=>$slug,...self::authorAttributes([$actor->id]),'expiryDate'=>null,'postDate'=>null];
         $values = $plan['values'];
         foreach ($plan['omit_on_create'] as $handle) { $values[$handle] = null; }
         foreach ($values as $handle=>$value) {
@@ -468,7 +533,7 @@ final class DraftWriter
                 continue;
             }
             $field = $example->getFieldLayout()->getFieldByHandle($handle);
-            if ($field && NativeField::optionalRelation($field) && $value === null) {
+            if ($field && NativeField::optionalRelation($example,$field) && $value === null) {
                 $attributes['fieldValues'][$handle] = [];
                 if (isset($plan['example']['fields'][$handle])) { $plan['example']['fields'][$handle]['value'] = []; }
                 continue;
@@ -481,7 +546,7 @@ final class DraftWriter
             }
             $type = NativeField::valueType($field);
             if ($field instanceof \verbb\hyper\fields\HyperField) {
-                if (!HyperLink::available($example,$field) || ($value === null && ($field->layoutElement->required || $field->minLinks))
+                if (!HyperLink::available($example,$field) || ($value === null && (NativeField::layoutElement($example,$field)->required || $field->minLinks))
                     || ($value !== null && !in_array($handle,$plan['url_fields'] ?? [],true))) {
                     throw new RuntimeException('The mapped Hyper field changed or cannot be omitted.');
                 }
@@ -492,7 +557,7 @@ final class DraftWriter
                 $attributes['fieldValues'][$handle] = $plan['example']['fields'][$handle]['value'] = $value;
                 continue;
             }
-            if ($type === 'rich_text' && $value === null && !$field->layoutElement->required) {
+            if ($type === 'rich_text' && $value === null && !NativeField::layoutElement($example,$field)->required) {
                 $attributes['fieldValues'][$handle] = null;
                 if (isset($plan['example']['fields'][$handle])) { $plan['example']['fields'][$handle]['value'] = null; }
                 continue;
@@ -503,7 +568,7 @@ final class DraftWriter
             }
             $expected = in_array($handle,$plan['url_fields'] ?? [],true) ? 'url' : 'text';
             if (in_array($handle,$plan['email_fields'] ?? [],true)) { $expected = 'email'; }
-            if (!$type || ($value !== null && $type !== $expected) || ($value === null && $field->layoutElement?->required)) {
+            if (!$type || ($value !== null && $type !== $expected) || ($value === null && NativeField::layoutElement($example,$field)->required)) {
                 throw new RuntimeException('A destination field changed or cannot be omitted.');
             }
             if ($value !== null && $type === 'email') {
@@ -545,7 +610,7 @@ final class DraftWriter
                     if (!self::writesToSingleSite($existing)) {
                         throw new RuntimeException('This entry is now shared across Craft sites. Review its site assignments before updating it.');
                     }
-                    $live = $existing->getIsCanonical() && $existing->getStatus() === Entry::STATUS_LIVE;
+                    $live = !$existing->getIsDraft() && $existing->getIsCanonical() && $existing->getStatus() === Entry::STATUS_LIVE;
                     $state = $live ? 'publish' : 'draft';
                     $publish = PublicationPolicy::resolve($delivery,$state,$state) === 'publish';
                     if ($live && !$publish) { throw new RuntimeException('This delivery would withdraw a live entry.'); }
@@ -555,8 +620,8 @@ final class DraftWriter
                         throw new RuntimeException('The native entry no longer owns this site URL.');
                     }
                     if ((!$live && !$existing->getIsUnpublishedDraft()) || $existing->uri !== $uri || $existing->typeId != $typeId
-                        || $existing->sectionId != $sectionId || !$existing->canSave($actor)
-                        || ($publish && !Craft::$app->getElements()->canSaveCanonical($existing,$actor))) {
+                        || $existing->sectionId != $sectionId || !self::canSaveDraft($existing,$actor)
+                        || ($publish && !self::canPublish($existing,$actor))) {
                         throw new RuntimeException('The native update target or posting permission changed.');
                     }
                     $verifiedRich = [];
@@ -596,9 +661,9 @@ final class DraftWriter
                     if (isset($record['version']) && $record['version'] !== $delivery['version_number']) { throw new RuntimeException('Delivery version changed.'); }
                     $updated = isset($record['published']);
                     $publish = $record['published'] ?? $publish;
-                    $correctState = $publish ? $existing->getIsCanonical() && $existing->getStatus() === Entry::STATUS_LIVE : $existing->getIsUnpublishedDraft();
+                    $correctState = $publish ? !$existing->getIsDraft() && $existing->getIsCanonical() && $existing->getStatus() === Entry::STATUS_LIVE : $existing->getIsUnpublishedDraft();
                     if (!$correctState || $existing->uri !== $uri || $existing->typeId != $typeId
-                        || $existing->sectionId != $sectionId || !$existing->canSave($actor)) { throw new RuntimeException('The retained draft requires review.'); }
+                        || $existing->sectionId != $sectionId || !self::canSaveDraft($existing,$actor)) { throw new RuntimeException('The retained draft requires review.'); }
                     self::bindFamily($path,$record,$delivery,$group,$owner,$url,$language,$example,$actor);
                     $verifiedRich = $record['verified_rich'] ?? [];
                     if (empty($record['committed'])) { self::store($path,$record + ['committed'=>true]); }
@@ -610,8 +675,8 @@ final class DraftWriter
             }
             foreach ($liveDesignFields as $handle=>$saved) {
                 $field = $example->getFieldLayout()->getFieldByHandle($handle);
-                if (!$field instanceof \craft\ckeditor\Field || $field->uid !== $saved['uid']
-                    || $field->layoutElement->uid !== $saved['instance']
+                if (!$field || $field::class !== $saved['type'] || !in_array($field::class,NativeField::RICH_TEXT_TYPES,true) || $field->uid !== $saved['uid']
+                    || NativeField::instanceId($example,$field) !== $saved['instance']
                     || ($example->getFieldValue($handle)?->getRawContent() !== $saved['value']
                         && self::captureHtml($example,$field) !== $saved['value'])) {
                     throw new RuntimeException('The formatted example changed. Review its fields and sync again.');
@@ -646,19 +711,34 @@ final class DraftWriter
                         throw self::saveError($draft,'Craft could not save the captured design as a draft.');
                     }
                 } else {
+                    if (!method_exists($example, 'canDuplicateAsDraft')) {
+                        // Older duplicateElement() takes a tracking flag and needs explicit unpublished draft metadata.
+                        $name = Craft::t('app','First draft');
+                        $attributes['draftId'] = Craft::$app->getDrafts()->insertDraftRow($name,null,$actor->id);
+                        $attributes['behaviors']['draft'] = ['class'=>\craft\behaviors\DraftBehavior::class,
+                            'creatorId'=>$actor->id,'draftName'=>$name,'markAsSaved'=>true];
+                    }
                     $draft = $elements->duplicateElement($example,$attributes+['uid'=>$record['uid']],false,true);
+                    if (version_compare(Craft::$app->getVersion(),'4.0','>=') && version_compare(Craft::$app->getVersion(),'5.0','<')) {
+                        // Craft 4 shares Matrix ownership when duplicating into a draft. NOVA creates a new independent entry.
+                        foreach (Plugin::layoutFields($example->getFieldLayout()) as $field) {
+                            if ($field instanceof \craft\fields\Matrix) {
+                                Craft::$app->getMatrix()->duplicateBlocks($field,$example,$draft,force:true);
+                            }
+                        }
+                    }
                 }
-                if (!$draft->getIsUnpublishedDraft() || $draft->uri !== $uri || $draft->uid !== $record['uid'] || !$draft->canSave($actor)) {
+                if (!$draft->getIsUnpublishedDraft() || $draft->uri !== $uri || $draft->uid !== $record['uid'] || !self::canSaveDraft($draft,$actor)) {
                     throw new RuntimeException('Craft could not create the requested unpublished entry at the exact URI.');
                 }
                 if ($publish) {
-                    if (!$elements->canSave($draft,$actor) || !$elements->canSaveCanonical($draft,$actor)) {
+                    if (!self::canPublish($draft,$actor)) {
                         throw new RuntimeException('The posting user cannot publish entries in this section.');
                     }
                     $draft->setScenario(Entry::SCENARIO_LIVE);
                     $draft->enabled = true;
                     $draft->setEnabledForSite(true);
-                    $draft->postDate = \craft\helpers\DateTimeHelper::now();
+                    $draft->postDate = self::now();
                     if (!$draft->validate()) { throw self::saveError($draft,'Craft validation failed for the live entry.'); }
                     $published = Craft::$app->getDrafts()->applyDraft($draft);
                     $draft = Entry::find()->id($published->id)->siteId($example->siteId)->one();
@@ -671,7 +751,7 @@ final class DraftWriter
                     }
                 }
                 $structured = $matrixFields + array_filter($plan['example']['fields'] ?? [],static fn ($field)=>
-                    in_array($field['type'],[...NativeField::RELATION_TYPES,...self::OPTION_FIELDS,\craft\ckeditor\Field::class],true));
+                    in_array($field['type'],[...NativeField::RELATION_TYPES,...self::OPTION_FIELDS,...NativeField::RICH_TEXT_TYPES],true));
                 if ($structured) {
                     $saved = Entry::find()->id($draft->id)->siteId($draft->siteId)->drafts(null)->status(null)->one();
                     $stored = !$saved ? [] : (!empty($plan['example']['nativeDuplicate'])
@@ -758,7 +838,7 @@ final class DraftWriter
                 if (!$live) {
                     $entry->enabled = true;
                     $entry->setEnabledForSite(true);
-                    $entry->postDate = \craft\helpers\DateTimeHelper::now();
+                    $entry->postDate = self::now();
                 }
             }
             if (!$entry->validate()) { throw self::saveError($entry,'Craft validation failed for the updated entry.'); }
@@ -850,6 +930,6 @@ final class DraftWriter
         }
         if ($handle === 'title') { return $entry->title; }
         $value = $entry->getFieldValue($handle);
-        return $value instanceof \craft\ckeditor\data\FieldData ? $value->getRawContent() : $value;
+        return ($value instanceof \craft\ckeditor\data\FieldData || $value instanceof \craft\htmlfield\HtmlFieldData) ? $value->getRawContent() : $value;
     }
 }

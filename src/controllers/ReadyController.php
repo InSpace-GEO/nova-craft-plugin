@@ -9,8 +9,13 @@ use yii\web\Response;
 
 final class ReadyController extends Controller
 {
-    protected array|int|bool $allowAnonymous = true;
     public $enableCsrfValidation = false;
+
+    public function init(): void
+    {
+        $this->allowAnonymous = true;
+        parent::init();
+    }
 
     public function actionIndex(): Response
     {
