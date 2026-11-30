@@ -27,4 +27,4 @@ jobs:
           git archive --format=zip --output="$zip" "$GITHUB_SHA"
           unzip -tq "$zip"
           sha256sum "$zip" > "$zip.sha256"
-          gh release create "$tag" "$zip" "$zip.sha256" --verify-tag --title "Craft NOVA ${tag#v}" --notes-file "docs/releases/$tag.md"
+          gh release create "$tag" "$zip" "$zip.sha256" --verify-tag --title "${tag#v}" --notes-file "docs/releases/$tag.md"
