@@ -15,4 +15,4 @@ Requires Craft 5.3 or later within 5.x and PHP 8.3 or later within 8.x. Install 
 3. Open **Layout setup**. Select a Craft site, channel and entry type. Map supported CKEditor content, Matrix fields, links and SEO metadata to the design of an existing entry. Click a field in the preview or select it from the field list. Assign a purpose, keep the example content or omit an optional field on creation.
 4. Save and sync the layout. Send a draft delivery, review the result in Craft CMS and check the delivery log under **NOVA connection**. Enable publication when the site is ready.
 
-[Field mapping and delivery reference](docs/usage.md) · [Local development site](docs/usage.md#local-development-site)
+[Field mapping and delivery reference](docs/usage.md) · [Local development site](docs/usage.md#local-development-site) · [Contributor guide](AGENTS.md)
