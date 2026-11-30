@@ -2,6 +2,8 @@
 
 Open NOVA field mapping in the CMS admin to configure a layout using an existing example page.
 
+See [installation and updates](INSTALL.md) for the stable Composer package.
+
 ## NOVA connection and delivery logs
 
 Each posting-service origin and website UUID has its own saved layouts. Switching back restores that connection’s revisions. Rotating a token keeps the same layouts. On upgrade, existing layouts belong to the currently configured connection. Layouts created before a site first connects follow that first connection.
