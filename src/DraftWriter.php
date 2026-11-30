@@ -112,7 +112,7 @@ final class DraftWriter
             if ($field::class !== \craft\ckeditor\Field::class) { continue; }
             $html = self::captureHtml($entry,$field);
             if (preg_match('/<craft-entry\b/i', (string)$html)) { continue; }
-            $fields[$field->handle] = ['uid'=>$field->uid, 'instance'=>$field->layoutElement->uid,
+            $fields[$field->handle] = ['uid'=>$field->uid, 'instance'=>NativeField::instanceId($entry,$field),
                 'type'=>$field::class, 'value'=>$html];
         }
         return $fields;
@@ -167,7 +167,7 @@ final class DraftWriter
                 $value = $entry->getFieldValue($field->handle);
                 if ($field instanceof \craft\fields\Link) { $value = $value?->serialize(); }
             }
-            $fields[$field->handle] = ['uid'=>$field->uid,'instance'=>$field->layoutElement->uid,'type'=>$field::class,
+            $fields[$field->handle] = ['uid'=>$field->uid,'instance'=>NativeField::instanceId($entry,$field),'type'=>$field::class,
                 'value'=>$value];
         }
         return $fields;
@@ -190,7 +190,7 @@ final class DraftWriter
         foreach ($capture as $handle=>$saved) {
             $field = $entry->getFieldLayout()->getFieldByHandle($handle);
             if (!$field || $field->uid !== $saved['uid'] || $field::class !== $saved['type']
-                || (isset($saved['instance']) && $saved['instance'] !== $field->layoutElement->uid)) {
+                || (isset($saved['instance']) && $saved['instance'] !== NativeField::instanceId($entry,$field))) {
                 throw new RuntimeException('A captured field changed. Review the entry layout and sync again.');
             }
             $value = $saved['value'];
@@ -391,7 +391,7 @@ final class DraftWriter
         } finally { fclose($lock); }
     }
 
-    private static function canSaveDraft(Entry $entry, User $actor): bool
+    public static function canSaveDraft(Entry $entry, User $actor): bool
     {
         if (method_exists($entry, 'canSave')) {
             return $entry->canSave($actor);
@@ -473,7 +473,8 @@ final class DraftWriter
             : Entry::find()->id($exampleId)->siteId($siteId)->sectionId($sectionId)->typeId($typeId)->one();
         $actor = User::find()->id($actorId)->status('active')->one();
         foreach ($plan['instances'] ?? [] as $handle=>$instance) {
-            if ($example?->getFieldLayout()->getFieldByHandle($handle)?->layoutElement?->uid !== $instance) {
+            $mappedField = $example?->getFieldLayout()->getFieldByHandle($handle);
+            if (!$mappedField || NativeField::instanceId($example,$mappedField) !== $instance) {
                 throw new RuntimeException('The mapped field instance changed. Review the layout and sync again.');
             }
         }
@@ -510,7 +511,7 @@ final class DraftWriter
                 continue;
             }
             $field = $example->getFieldLayout()->getFieldByHandle($handle);
-            if ($field && NativeField::optionalRelation($field) && $value === null) {
+            if ($field && NativeField::optionalRelation($example,$field) && $value === null) {
                 $attributes['fieldValues'][$handle] = [];
                 if (isset($plan['example']['fields'][$handle])) { $plan['example']['fields'][$handle]['value'] = []; }
                 continue;
@@ -523,7 +524,7 @@ final class DraftWriter
             }
             $type = NativeField::valueType($field);
             if ($field instanceof \verbb\hyper\fields\HyperField) {
-                if (!HyperLink::available($example,$field) || ($value === null && ($field->layoutElement->required || $field->minLinks))
+                if (!HyperLink::available($example,$field) || ($value === null && (NativeField::layoutElement($example,$field)->required || $field->minLinks))
                     || ($value !== null && !in_array($handle,$plan['url_fields'] ?? [],true))) {
                     throw new RuntimeException('The mapped Hyper field changed or cannot be omitted.');
                 }
@@ -534,7 +535,7 @@ final class DraftWriter
                 $attributes['fieldValues'][$handle] = $plan['example']['fields'][$handle]['value'] = $value;
                 continue;
             }
-            if ($type === 'rich_text' && $value === null && !$field->layoutElement->required) {
+            if ($type === 'rich_text' && $value === null && !NativeField::layoutElement($example,$field)->required) {
                 $attributes['fieldValues'][$handle] = null;
                 if (isset($plan['example']['fields'][$handle])) { $plan['example']['fields'][$handle]['value'] = null; }
                 continue;
@@ -545,7 +546,7 @@ final class DraftWriter
             }
             $expected = in_array($handle,$plan['url_fields'] ?? [],true) ? 'url' : 'text';
             if (in_array($handle,$plan['email_fields'] ?? [],true)) { $expected = 'email'; }
-            if (!$type || ($value !== null && $type !== $expected) || ($value === null && $field->layoutElement?->required)) {
+            if (!$type || ($value !== null && $type !== $expected) || ($value === null && NativeField::layoutElement($example,$field)->required)) {
                 throw new RuntimeException('A destination field changed or cannot be omitted.');
             }
             if ($value !== null && $type === 'email') {
@@ -653,7 +654,7 @@ final class DraftWriter
             foreach ($liveDesignFields as $handle=>$saved) {
                 $field = $example->getFieldLayout()->getFieldByHandle($handle);
                 if (!$field instanceof \craft\ckeditor\Field || $field->uid !== $saved['uid']
-                    || $field->layoutElement->uid !== $saved['instance']
+                    || NativeField::instanceId($example,$field) !== $saved['instance']
                     || ($example->getFieldValue($handle)?->getRawContent() !== $saved['value']
                         && self::captureHtml($example,$field) !== $saved['value'])) {
                     throw new RuntimeException('The formatted example changed. Review its fields and sync again.');

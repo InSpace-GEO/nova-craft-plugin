@@ -39,7 +39,7 @@ final class DraftController extends Controller
         $entry = \InSpace\NovaCraft\Plugin::getInstance()->exampleQuery((int)$request->getRequiredQueryParam('siteId'))
             ->id((int)$request->getRequiredQueryParam('entryId'))->one();
         $user = Craft::$app->getUser()->getIdentity();
-        if (!$entry || !$entry->sectionId || !$entry->canView($user) || !$entry->canSave($user) || !($url = $entry->getUrl())) {
+        if (!$entry || !$entry->sectionId || (method_exists($entry,'canView') && !$entry->canView($user)) || !\InSpace\NovaCraft\DraftWriter::canSaveDraft($entry,$user) || !($url = $entry->getUrl())) {
             throw new \yii\web\ForbiddenHttpException();
         }
         if ($entry->getIsDraft() || $entry->getStatus() !== 'live') {
@@ -68,7 +68,7 @@ final class DraftController extends Controller
         $entry = \InSpace\NovaCraft\Plugin::getInstance()->exampleQuery((int)$request->getRequiredBodyParam('siteId'))
             ->id($request->getRequiredBodyParam('entryId'))->one();
         $user = Craft::$app->getUser()->getIdentity();
-        if (!$entry || !$entry->canSave($user) || !$entry->sectionId) {
+        if (!$entry || !\InSpace\NovaCraft\DraftWriter::canSaveDraft($entry,$user) || !$entry->sectionId) {
             throw new BadRequestHttpException('Choose an editable entry.');
         }
         $handle = (string)$request->getBodyParam('field','');
@@ -119,7 +119,7 @@ final class DraftController extends Controller
             if ($field instanceof \verbb\hyper\fields\HyperField) {
                 if (\InSpace\NovaCraft\HyperLink::available($entry,$field)) {
                     $handleKey = $field->handle;
-                    $available[$handleKey] = !$field->layoutElement->required && !$field->minLinks;
+                    $available[$handleKey] = !NativeField::layoutElement($entry,$field)->required && !$field->minLinks;
                     $available['label:'.$handleKey] = true;
                     $hyperLabels[$handleKey] = $labels[$handleKey] = $field->name;
                     $hyperLabels['label:'.$handleKey] = $labels['label:'.$handleKey] = $field->name.' · Link text';
@@ -132,7 +132,7 @@ final class DraftController extends Controller
                 $labels['label:'.$field->handle] = $field->name.' · Link text';
             }
             if (NativeField::isRelation($field)) {
-                $available[$field->handle] = NativeField::optionalRelation($field);
+                $available[$field->handle] = NativeField::optionalRelation($entry,$field);
                 $labels[$field->handle] = $field->name;
                 $valueTypes[$field->handle] = $field instanceof \craft\fields\Assets ? 'assets' : 'relation';
                 if ($volumeUid = NativeField::imageVolume($field)) {
@@ -144,7 +144,7 @@ final class DraftController extends Controller
             } elseif ($type = NativeField::valueType($field)) {
                 $labels[$field->handle] = $field->name;
                 $valueTypes[$field->handle] = $type;
-                $element = $field->layoutElement;
+                $element = NativeField::layoutElement($entry,$field);
                 $available[$field->handle] = !($element?->required ?? true);
             }
         }
@@ -225,7 +225,7 @@ final class DraftController extends Controller
                     if (str_starts_with($target,'rich:')) { $target = explode(':',$target)[1]; }
                     if (str_starts_with($target,'matrix:')) { $target = explode(':',$target)[1]; }
                     if ($target !== 'title') {
-                        $projection['instances'][$target] = $entry->getFieldLayout()->getFieldByHandle($target)->layoutElement->uid;
+                        $projection['instances'][$target] = NativeField::instanceId($entry,$entry->getFieldLayout()->getFieldByHandle($target));
                         if ($capture === null && isset($richFields[$target])) {
                             $projection['example']['nativeDuplicate'] = true;
                             $projection['example']['fields'][$target] = $richFields[$target];
