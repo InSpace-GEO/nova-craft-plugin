@@ -152,7 +152,7 @@ final class DraftController extends Controller
             $input = Craft::$app->getRequest()->getBodyParams();
             $sync = ($input['operation'] ?? '') === 'sync';
             $needsDesign = $sync || array_filter(\InSpace\NovaCraft\Plugin::layoutFields($entry->getFieldLayout()),
-                static fn($field) => $field instanceof \craft\fields\Matrix || $field instanceof \craft\ckeditor\Field);
+                static fn($field) => $field instanceof \craft\fields\Matrix || in_array($field::class,NativeField::RICH_TEXT_TYPES,true));
             $capture = $needsDesign ? \InSpace\NovaCraft\DraftWriter::captureExample($entry) : null;
             $richFields = $capture['fields'] ?? ($needsDesign ? \InSpace\NovaCraft\DraftWriter::captureRichFields($entry) : []);
             $matrix = [];
@@ -168,7 +168,7 @@ final class DraftController extends Controller
             }
             $rich = $richLabels = $richLinkLabels = [];
             foreach (\InSpace\NovaCraft\Plugin::layoutFields($entry->getFieldLayout()) as $field) {
-                if (!$field instanceof \craft\ckeditor\Field) { continue; }
+                if (!in_array($field::class,NativeField::RICH_TEXT_TYPES,true)) { continue; }
                 $html = $richFields[$field->handle]['value'] ?? '';
                 if (!isset($richFields[$field->handle])) { $valueTypes[$field->handle] = 'formatted_example'; }
                 foreach (\InSpace\NovaCraft\RichText::fields($field->handle,$html) as $target=>$item) {
@@ -253,7 +253,7 @@ final class DraftController extends Controller
                 $value = isset($matrix[$handle]) ? $matrix[$handle]['sample'] : ($handle === 'title' ? $entry->title : $entry->getFieldValue($handle));
                 if (NativeField::isRelation($entry->getFieldLayout()->getFieldByHandle($handle))) {
                     foreach ($value->all() as $related) {
-                        if ($related->canView(Craft::$app->getUser()->getIdentity()) && $related->getUrl()) {
+                        if (NativeField::canView($related,Craft::$app->getUser()->getIdentity()) && $related->getUrl()) {
                             $samples[$handle][] = ['url'=>$related->getUrl(),'title'=>$related->title]
                                 + ($related instanceof \craft\elements\Asset ? ['asset'=>true] : []);
                         }

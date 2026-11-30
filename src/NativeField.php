@@ -60,6 +60,8 @@ final class NativeField
         return $sources;
     }
 
+    public const RICH_TEXT_TYPES = [\craft\ckeditor\Field::class, \craft\redactor\Field::class];
+
     public const RELATION_TYPES = [\craft\fields\Entries::class,\craft\fields\Categories::class,\craft\fields\Assets::class];
 
     public static function isRelation(?\craft\base\FieldInterface $field): bool
@@ -67,9 +69,21 @@ final class NativeField
         return $field && in_array($field::class,self::RELATION_TYPES,true);
     }
 
+    public static function canView(\craft\base\ElementInterface $element, \craft\elements\User $actor): bool
+    {
+        if (method_exists($element,'canView')) { return $element->canView($actor); }
+        if ($element instanceof Entry) { return DraftWriter::canSaveDraft($element,$actor); }
+        if ($element instanceof \craft\elements\Category) { return $actor->can('editCategories:'.$element->getGroup()->uid); }
+        if ($element instanceof \craft\elements\Asset) {
+            $uid = $element->getVolume()->uid;
+            return $actor->can("viewVolume:$uid") && ($actor->id == $element->uploaderId || $actor->can("viewPeerFilesInVolume:$uid"));
+        }
+        return false;
+    }
+
     public static function imageVolume(?\craft\base\FieldInterface $field): ?string
     {
-        if (!$field instanceof \craft\fields\Assets || $field->maxRelations !== 1 || $field->restrictLocation
+        if (!$field instanceof \craft\fields\Assets || $field->maxRelations !== 1 || !method_exists($field,'getSelectionCondition') || ($field->restrictLocation ?? false)
             || ($field->restrictFiles && $field->allowedKinds && !in_array('image',$field->allowedKinds,true))
             || !is_array($field->sources) || count($field->sources) !== 1) { return null; }
         $source = array_values($field->sources)[0];
@@ -146,7 +160,7 @@ final class NativeField
 
     public static function valueType(?\craft\base\FieldInterface $field): ?string
     {
-        if ($field instanceof \craft\ckeditor\Field) { return 'rich_text'; }
+        if ($field && in_array($field::class,self::RICH_TEXT_TYPES,true)) { return 'rich_text'; }
         if ($field instanceof Link && isset($field->getLinkTypes()['url'])) { return 'url'; }
         if ($field instanceof Link && array_keys($field->getLinkTypes()) === ['email']) { return 'email'; }
         if ($field instanceof \craft\fields\Email) { return 'email'; }
