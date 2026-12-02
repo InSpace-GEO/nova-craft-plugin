@@ -2,6 +2,10 @@
   "name": "inspace/nova-craft-plugin",
   "description": "Nova Craft Plugin",
   "type": "craft-plugin",
+  "license": "proprietary",
+  "support": {
+    "docs": "https://github.com/InSpace-GEO/nova-posting-craft-plugin/blob/main/README.md"
+  },
   "require": {
     "php": "^8.3",
     "ext-sodium": "*",
