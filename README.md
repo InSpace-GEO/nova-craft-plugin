@@ -6,7 +6,7 @@ Use an existing channel entry as the design for new content. Map supported text,
 
 ## Installation
 
-Requires PHP 8.3 or later within 8.x and one of these Craft versions: 3.9.15 or later within 3.9.x, 4.18.9 or later within 4.18.x, or 5.3 or later within 5.x. Install with Composer through your usual deployment process. The installation guide also covers using a release ZIP.
+Requires PHP 8.2.36 or later within 8.x and one of these Craft versions: 3.9.15 or later within 3.9.x, 4.18.9 or later within 4.18.x, or 5.3 or later within 5.x. Install with Composer through your usual deployment process. The installation guide also covers using a release ZIP.
 
 [Installation and updates](INSTALL.md) · [GitHub releases](https://github.com/InSpace-GEO/nova-craft-plugin/releases)
 

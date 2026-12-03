@@ -10,13 +10,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        php: ['8.3', '8.4', '8.5']
+        php: ['8.2.36', '8.3', '8.4', '8.5', '8.6']
     steps:
       - uses: actions/checkout@v4
       - uses: shivammathur/setup-php@v2
         with:
           php-version: ${{ matrix.php }}
-          extensions: curl, mbstring, sodium
+          extensions: curl, mbstring, sodium, intl, bcmath, gd, zip
           coverage: none
       - name: Check runtime syntax and publishing contracts
         run: |
@@ -24,3 +24,15 @@ jobs:
           for test in layout-rules layout-ownership publication-policy ready-notification; do
             php "tests/$test.php"
           done
+      - name: Install Craft and NOVA on the minimum PHP version
+        if: matrix.php == '8.2.36'
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir nova-install && cd nova-install
+          composer init --no-interaction --name=example/craft-compatibility
+          composer config repositories.nova path "$GITHUB_WORKSPACE"
+          composer config allow-plugins.craftcms/plugin-installer true
+          composer config allow-plugins.yiisoft/yii2-composer true
+          composer require --no-interaction 'inspace/nova-craft-plugin:@dev' 'craftcms/cms:^5.3'
+          composer check-platform-reqs
+          php -r 'require "vendor/autoload.php"; exit(class_exists(\InSpace\NovaCraft\Plugin::class) ? 0 : 1);'

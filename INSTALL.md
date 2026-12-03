@@ -1,6 +1,6 @@
 # Install and update NOVA for Craft
 
-Use Composer in the CMS project. Legacy support starts with NOVA 1.0.2 for Craft 3.9.15–3.9.x and 4.18.9–4.18.x. Craft 5 support starts at 5.3. The build environment needs PHP 8.3 or compatible PHP 8.x, and the cURL and Sodium extensions. The delivery worker also needs access to the PHP CLI and persistent private storage.
+Use Composer in the CMS project. Legacy support starts with NOVA 1.0.2 for Craft 3.9.15–3.9.x and 4.18.9–4.18.x. Craft 5 support starts at 5.3. The build environment needs PHP 8.2.36 or later within 8.x, and the cURL and Sodium extensions. The delivery worker also needs access to the PHP CLI and persistent private storage.
 
 ```sh
 composer config repositories.nova vcs https://github.com/InSpace-GEO/nova-craft-plugin
